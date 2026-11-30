@@ -120,5 +120,10 @@ describe('workspace presentation', () => {
     }
     expect(document.querySelectorAll('#meeting-setup-settings select')).toHaveLength(3);
     expect(document.querySelector('#setup-correction-toggle')?.getAttribute('role')).toBe('switch');
+    dispose = initializeWorkspacePresentation();
+    expect(document.querySelector('#meeting-setup-settings .choice-group')).toBeNull();
+    for (const select of document.querySelectorAll<HTMLSelectElement>('#meeting-setup-settings select')) {
+      expect(select.hidden).toBe(false);
+    }
   });
 });
