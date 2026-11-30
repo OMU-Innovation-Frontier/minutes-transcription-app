@@ -125,7 +125,7 @@ export function initializeWorkspacePresentation(): () => void {
   }
 
   // Keep the existing select values/change events, but expose consistent radio choices.
-  for (const select of document.querySelectorAll<HTMLSelectElement>('select')) {
+  for (const select of document.querySelectorAll<HTMLSelectElement>('select:not(#meeting-setup-settings select)')) {
     const group = document.createElement('div');
     group.className = 'choice-group';
     group.setAttribute('role', 'radiogroup');
