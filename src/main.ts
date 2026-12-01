@@ -1,4 +1,5 @@
 import { createMeetingRecord } from './history/meetingRecord';
+import { initializeGlossarySettings } from './meetingSetup/glossarySettings';
 import { loadMeetingDraft, saveMeetingDraft, removeMeetingDraft } from './history/meetingDraft';
 import './styles.css';
 import './ui/workspace.css';
@@ -109,9 +110,6 @@ const elements = {
   setupCorrectionToggle: requiredElement<HTMLInputElement>('setup-correction-toggle'),
   setupCorrectionModel: requiredElement<HTMLSelectElement>('setup-correction-model'),
   setupCorrectionModelField: requiredElement<HTMLElement>('setup-correction-model-field'),
-  setupGlossary: requiredElement<HTMLTextAreaElement>('setup-glossary'),
-  setupGlossarySave: requiredElement<HTMLButtonElement>('setup-glossary-save'),
-  setupGlossaryStatus: requiredElement<HTMLElement>('setup-glossary-status'),
   resumeMeetingButton: requiredElement<HTMLButtonElement>('resume-meeting-button'),
   homeActiveMeeting: requiredElement<HTMLElement>('home-active-meeting'),
   homeHistoryEmpty: requiredElement<HTMLElement>('home-history-empty'),
@@ -317,7 +315,17 @@ const meetingShareDialog = initializeMeetingShareDialog({
 
 elements.setupGroqModel.value = loadGroqWhisperModelPreference() ?? '';
 elements.setupCorrectionToggle.checked = readMeetingTextPreference('correction-toggle') !== 'off';
-elements.setupGlossary.value = savedGlossary;
+const dictionary = initializeGlossarySettings(savedGlossary, text => { savedGlossary = text; }, {
+  onOpen: () => {
+    closeSettings();
+    elements.workspace.inert = true;
+  },
+  onClose: () => { elements.workspace.inert = false; },
+  onDismiss: () => {
+    clearPersistedMeetingDetail();
+    setAppState(transitionAppView(appState, 'open-home'));
+  },
+});
 
 const transcriptionSink: AudioChunkSink = {
   async handle(chunk): Promise<void> {
@@ -366,21 +374,6 @@ elements.setupCorrectionModel.addEventListener('change', () => {
 elements.setupCorrectionToggle.addEventListener('change', () => {
   saveMeetingTextPreference('correction-toggle', elements.setupCorrectionToggle.checked ? 'on' : 'off');
   renderMeetingSetup();
-});
-elements.setupGlossary.addEventListener('input', () => { elements.setupGlossaryStatus.textContent = ''; });
-elements.setupGlossarySave.addEventListener('click', () => {
-  const text = elements.setupGlossary.value.trim();
-  if (text.split(/\r?\n/).filter((line) => line.trim()).length > 100) {
-    elements.setupGlossaryStatus.textContent = '辞書は100語まで登録できます。';
-    return;
-  }
-  if (text.split(/\r?\n/).some((line) => line.trim() && !line.split(/[,、，]/)[0]?.trim())) {
-    elements.setupGlossaryStatus.textContent = '各行の先頭に正式表記を入力してください。';
-    return;
-  }
-  savedGlossary = text;
-  elements.setupGlossaryStatus.textContent = saveMeetingTextPreference('correction-glossary', text)
-    ? 'このブラウザーに保存しました。' : 'このページで始める会議に適用します。';
 });
 elements.historyToggle.addEventListener('click', () => {
   setHistoryExpanded(elements.historyToggle.getAttribute('aria-expanded') !== 'true');
@@ -1593,6 +1586,7 @@ function setHistoryExpanded(expanded: boolean): void {
 
 function openSettings(): void {
   if (appState.view !== 'home' && appState.view !== 'meeting-detail') return;
+  dictionary.close();
   if (elements.settingsPanel.hidden) settingsTrigger = document.activeElement as HTMLElement | null;
   const active = appState.meetingStarted && !appState.meetingEnded;
   elements.setupSettings.hidden = active;

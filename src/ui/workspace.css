@@ -111,8 +111,8 @@ input[type="checkbox"]:not([role="switch"]):checked { background: var(--accent);
 input[type="checkbox"]:not([role="switch"]):checked::after { content: ''; width: 0.5rem; height: 0.3rem; border: solid #fff; border-width: 0 0 2px 2px; transform: rotate(-45deg); }
 details > summary { list-style: none; cursor: pointer; }
 details > summary::-webkit-details-marker { display: none; }
-details:not(.utterance):not(.history-entry__actions) > summary::after { content: ''; display: inline-block; width: 0.45rem; height: 0.45rem; margin: 0 0.25rem 0.2rem 0.75rem; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
-details[open]:not(.utterance):not(.history-entry__actions) > summary::after { transform: rotate(225deg); margin-bottom: 0; }
+details:not(.utterance):not(.history-entry__actions):not(.glossary-menu) > summary::after { content: ''; display: inline-block; width: 0.45rem; height: 0.45rem; margin: 0 0.25rem 0.2rem 0.75rem; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+details[open]:not(.utterance):not(.history-entry__actions):not(.glossary-menu) > summary::after { transform: rotate(225deg); margin-bottom: 0; }
 .local-record-meter progress { appearance: none; height: 6px; border: 0; border-radius: 999px; background: var(--surface-soft); }
 .local-record-meter progress::-webkit-progress-bar { background: var(--surface-soft); border-radius: 999px; }
 .local-record-meter progress::-webkit-progress-value { background: var(--accent); border-radius: 999px; }
