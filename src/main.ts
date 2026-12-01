@@ -419,6 +419,9 @@ elements.confirmDeleteMeetingHistoryButton.addEventListener('click', () => {
 elements.retryDeleteMeetingHistoryButton.addEventListener('click', retryDeleteMeetingHistory);
 elements.homeSettingsButton.addEventListener('click', () => openSettings());
 elements.settingsCloseButton.addEventListener('click', closeSettings);
+elements.settingsPanel.addEventListener('click', (event) => {
+  if (event.target instanceof Element && event.target.classList.contains('settings-panel__backdrop')) closeSettings();
+});
 elements.startButton.addEventListener('click', () => {
   if (captureState === 'recording') void pauseSession();
   else if (captureState === 'idle') void startSession();

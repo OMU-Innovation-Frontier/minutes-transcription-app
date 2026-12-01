@@ -67,7 +67,12 @@ it('starts either way in one click and saves the title with or without a final s
   expect(document.querySelector('#setup-provider')).toBeNull();
   model.value = 'whisper-large-v3';
   model.dispatchEvent(new Event('change'));
-  button('settings-close-button').click();
+  document.querySelector<HTMLElement>('.settings-panel__sheet')!.click();
+  expect(document.getElementById('settings-panel')?.hidden).toBe(false);
+  document.querySelector<HTMLElement>('.settings-panel__backdrop')!.click();
+  expect(document.getElementById('settings-panel')?.hidden).toBe(true);
+  expect(document.getElementById('workspace')?.inert).toBe(false);
+  expect(document.documentElement.dataset.appView).toBe('home');
 
   for (const withSummary of [false, true]) {
     const title = withSummary ? 'Second synthetic meeting' : 'First synthetic meeting';
