@@ -35,6 +35,7 @@
           <form id="access-logout-form" action="/auth/logout" method="post" hidden><button id="access-logout-button" class="quiet-button" type="submit">退室する</button></form>
         </aside>
 
+          <button id="dictionary-button" class="workspace-icon dictionary-button" type="button" aria-label="辞書" aria-haspopup="dialog" aria-controls="dictionary-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h14v18H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3ZM3 18a3 3 0 0 1 3-3h14M7 7h9v4H7Z"/></svg></button>
         <main class="workspace-main">
           <button id="sidebar-open-button" class="workspace-icon" type="button" aria-label="議事録一覧を開く" title="議事録一覧を開く" aria-controls="workspace-sidebar" hidden><svg class="" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
           <section id="home-view" class="app-view home-view" aria-labelledby="home-title">
@@ -179,6 +180,34 @@
         </main>
       </div>
 
+      <aside id="dictionary-panel" class="settings-panel dictionary-panel settings-glossary" role="dialog" aria-modal="true" aria-labelledby="dictionary-title" hidden>
+        <div class="settings-panel__backdrop" aria-hidden="true"></div>
+        <div class="settings-panel__sheet">
+          <section id="setup-glossary-browser">
+            <header class="glossary-browser-header">
+              <h2 id="dictionary-title">辞書一覧</h2>
+              <button type="button" class="icon-button" id="setup-glossary-close" aria-label="辞書を閉じる">×</button>
+            </header>
+            <p id="setup-glossary-empty" class="privacy-copy">登録した単語はありません。</p>
+            <ul id="setup-glossary-list" class="glossary-list" aria-label="登録済みの単語"></ul>
+            <button type="button" id="setup-glossary-add" class="dictionary-add" aria-label="単語を登録">＋</button>
+          </section>
+          <section id="setup-glossary-editor" hidden>
+            <header class="glossary-browser-header">
+              <button type="button" class="secondary-button" id="setup-glossary-back">戻る</button>
+              <h2 id="dictionary-editor-title">単語の登録</h2>
+            </header>
+            <form id="setup-glossary-form">
+              <label class="field"><span>単語</span><input id="setup-glossary-word" type="text" maxlength="200" required placeholder="例：Minutes"></label>
+              <label class="field"><span>よみ（任意）</span><input id="setup-glossary-reading" type="text" maxlength="200" aria-describedby="setup-glossary-help" placeholder="例：みにっつ" autocapitalize="none" spellcheck="false"></label>
+              <p class="privacy-copy" id="setup-glossary-help">よみはひらがな・アルファベットで入力します。次の会議の整文から適用されます。</p>
+              <button type="submit" class="secondary-button" id="setup-glossary-save">登録</button>
+            </form>
+          </section>
+          <p id="setup-glossary-status" role="status"></p>
+        </div>
+      </aside>
+
       <aside id="settings-panel" class="settings-panel" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
         <div class="settings-panel__backdrop" aria-hidden="true"></div>
         <div class="settings-panel__sheet">
@@ -191,12 +220,6 @@
               <label class="field"><span>要約モデル</span><select id="setup-summary-model"><option value="">Groq（既定）</option><option value="openai" hidden disabled>GPT-6 Luna</option></select></label>
               <label class="settings-switch"><span>整文</span><input id="setup-correction-toggle" type="checkbox" role="switch" checked></label>
               <label class="field" id="setup-correction-model-field"><span>整文モデル</span><select id="setup-correction-model"><option value="">Groq（既定）</option><option value="openai" hidden disabled>GPT-6 Luna</option></select></label>
-            </div>
-            <div class="settings-glossary">
-              <label class="field"><span>整文辞書</span><textarea id="setup-glossary" rows="3" maxlength="2000" aria-describedby="setup-glossary-help" placeholder="Minutes, ミニッツ"></textarea></label>
-              <p class="privacy-copy" id="setup-glossary-help">1行に1語。別表記がある場合は、カンマで区切って入力します。</p>
-              <button type="button" class="secondary-button" id="setup-glossary-save">辞書を保存</button>
-              <span id="setup-glossary-status" role="status"></span>
             </div>
           </section>
           <details class="storage-settings" hidden>

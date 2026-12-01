@@ -405,7 +405,29 @@ button:disabled { cursor: not-allowed; opacity: 0.48; }
 .settings-switch input:checked::before { transform: translateX(1.4rem); }
 .settings-switch input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .settings-glossary { margin-top: 1rem; }
-.settings-glossary textarea { width: 100%; min-height: 5.5rem; padding: 0.65rem 0.75rem; border: 1px solid #d1d5db; border-radius: 0.5rem; font: inherit; resize: vertical; }
+.settings-glossary h3, .settings-glossary h4 { font-size: 0.9rem; }
+.glossary-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.glossary-list { padding: 0; list-style: none; }
+.glossary-list li { padding: 0.8rem 0; border-bottom: 1px solid var(--line); }
+.glossary-entry { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.4rem; overflow-wrap: anywhere; }
+.glossary-entry span { color: var(--muted); font-size: 0.85rem; }
+.glossary-list .glossary-actions { margin-top: 0.5rem; }
+.glossary-list button { min-height: 36px; padding: 0.4rem 0.65rem; font-size: 0.8rem; }
+.glossary-browser-header { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 1.5rem; }
+.settings-panel .glossary-browser-header h2 { font-size: 1.15rem; }
+#settings-panel .settings-panel__sheet { left: 0; right: auto; }
+.dictionary-panel { margin: 0; }
+.dictionary-panel .settings-panel__sheet { padding-bottom: 6rem; }
+#dictionary-button { position: fixed; top: 1rem; right: 1rem; z-index: 65; background: var(--surface); }
+.dictionary-add { position: fixed; right: 1.5rem; bottom: 1.5rem; width: 52px; height: 52px; padding: 0; border: 0; border-radius: 50%; background: var(--accent); color: #fff; font-size: 1.8rem; box-shadow: 0 12px 30px rgb(37 99 235 / 20%); cursor: pointer; }
+.glossary-row { display: flex; align-items: start; gap: 0.5rem; }
+.glossary-entry { flex: 1; min-width: 0; display: grid; justify-content: start; }
+.glossary-menu { position: relative; flex: 0 0 auto; }
+.glossary-menu summary { display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; list-style: none; cursor: pointer; font-size: 1.3rem; }
+.glossary-menu summary::-webkit-details-marker { display: none; }
+.glossary-menu[open] { z-index: 1; }
+.glossary-menu[open] button { display: block; width: 100%; min-width: 80px; }
+.glossary-menu[open] { padding-bottom: 0.25rem; background: var(--surface); box-shadow: 0 4px 16px rgb(23 32 51 / 15%); border-radius: 0.5rem; }
 .privacy-copy { color: var(--muted); font-size: 0.84rem; line-height: 1.7; }
 .developer-settings { margin-top: 2rem; padding-top: 1.25rem; }
 .developer-settings > summary, .local-evaluation > summary { cursor: pointer; color: var(--muted); font-weight: 750; }
