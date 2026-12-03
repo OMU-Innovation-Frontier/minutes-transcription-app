@@ -149,6 +149,10 @@
                 <p id="detail-history-status-message"></p>
                 <button id="detail-history-retry-button" class="secondary-button" type="button" hidden>詳細を再読み込み</button>
               </section>
+              <div id="detail-view-switch" role="group" aria-label="保存済み会議の表示" hidden>
+                <button id="detail-view-summary" type="button" aria-controls="detail-summary-section" aria-pressed="false">最終要約</button>
+                <button id="detail-view-transcript" type="button" aria-controls="detail-transcript-section" aria-pressed="false">文字起こし</button>
+              </div>
               <div class="detail-panels">
                 <section id="detail-transcript-section" class="detail-transcript-section" aria-labelledby="detail-transcript-title">
                   <h2 id="detail-transcript-title">文字起こし全文</h2>
@@ -199,8 +203,8 @@
             </header>
             <form id="setup-glossary-form">
               <label class="field"><span>単語</span><input id="setup-glossary-word" type="text" maxlength="200" required placeholder="例：Minutes"></label>
-              <label class="field"><span>よみ（任意）</span><input id="setup-glossary-reading" type="text" maxlength="200" aria-describedby="setup-glossary-help" placeholder="例：みにっつ" autocapitalize="none" spellcheck="false"></label>
-              <p class="privacy-copy" id="setup-glossary-help">よみはひらがな・アルファベットで入力します。次の会議の整文から適用されます。</p>
+              <label class="field"><span>よみ（任意）</span><input id="setup-glossary-reading" type="text" maxlength="200" aria-describedby="setup-glossary-help setup-glossary-status" placeholder="例：みにっつ" autocapitalize="none" spellcheck="false"></label>
+              <p class="privacy-copy" id="setup-glossary-help">※アルファベット・ひらがなのみ</p>
               <button type="submit" class="secondary-button" id="setup-glossary-save">登録</button>
             </form>
           </section>

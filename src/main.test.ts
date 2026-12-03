@@ -129,8 +129,22 @@ it('starts either way in one click and saves the title with or without a final s
     button('detail-home-button').click();
   }
 
+  const secondMeeting = document.querySelector<HTMLButtonElement>('[aria-label^="「Second synthetic meeting」の詳細"]')!;
+  secondMeeting.click();
+  await vi.waitFor(() => expect(button('detail-view-summary').getAttribute('aria-pressed')).toBe('true'));
+  expect(document.getElementById('detail-summary-content')?.hidden).toBe(false);
+  expect(document.getElementById('detail-transcript-section')?.hidden).toBe(true);
+  button('detail-view-transcript').click();
+  expect(document.getElementById('detail-summary-section')?.hidden).toBe(true);
+  expect(document.getElementById('detail-transcript-section')?.hidden).toBe(false);
+  button('detail-view-summary').click();
+  expect(document.getElementById('detail-summary-section')?.hidden).toBe(false);
+  button('detail-home-button').click();
+
   const firstMeeting = () => document.querySelector<HTMLButtonElement>('[aria-label^="「First synthetic meeting」の詳細"]');
   firstMeeting()?.click();
+  await vi.waitFor(() => expect(button('detail-view-transcript').getAttribute('aria-pressed')).toBe('true'));
+  expect(document.getElementById('detail-summary-section')?.hidden).toBe(true);
   const rename = [...document.querySelectorAll<HTMLButtonElement>('.history-entry__menu button')]
     .find((action) => action.textContent === '名前を変更' && action.closest('li')?.contains(firstMeeting()));
   expect(rename).toBeDefined();

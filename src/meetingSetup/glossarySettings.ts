@@ -23,6 +23,11 @@ export function initializeGlossarySettings(
   let entries = parseMeetingGlossary(initialText);
   let editing: GlossaryEntry | undefined;
 
+  function setStatus(message: string, error = false): void {
+    status.dataset.kind = error ? 'error' : 'info';
+    status.textContent = message;
+  }
+
   function showEditor(visible: boolean): void {
     browser.hidden = visible;
     editor.hidden = !visible;
@@ -51,6 +56,7 @@ export function initializeGlossarySettings(
   function resetEditor(): void {
     editing = undefined;
     form.reset();
+    reading.removeAttribute('aria-invalid');
     save.textContent = '登録';
   }
 
@@ -62,7 +68,7 @@ export function initializeGlossarySettings(
     resetEditor();
     render();
     showEditor(false);
-    status.textContent = saved ? 'このブラウザーに保存しました。' : 'このページで始める会議に適用します。';
+    setStatus(saved ? 'このブラウザーに保存しました。' : 'このページで始める会議に適用します。');
   }
 
   function render(): void {
@@ -107,7 +113,7 @@ export function initializeGlossarySettings(
         word.value = entry.canonical;
         reading.value = entry.aliases?.[0] ?? '';
         save.textContent = '保存';
-        status.textContent = '';
+        setStatus('');
         showEditor(true);
       });
       const remove = document.createElement('button');
@@ -125,48 +131,56 @@ export function initializeGlossarySettings(
     }
   }
 
+  reading.addEventListener('input', () => {
+    if (reading.getAttribute('aria-invalid') !== 'true') return;
+    reading.removeAttribute('aria-invalid');
+    setStatus('');
+  });
+
   form.addEventListener('submit', event => {
     event.preventDefault();
+    reading.removeAttribute('aria-invalid');
     const canonical = word.value.trim().normalize('NFC');
     const pronunciation = reading.value.trim().normalize('NFKC');
     if (!canonical || /[,、，\r\n]/u.test(canonical)) {
-      status.textContent = '単語を入力してください。カンマと改行は使用できません。';
+      setStatus('単語を入力してください。カンマと改行は使用できません。', true);
       return;
     }
     // Existing entries may contain readings accepted by the previous editor.
     const sameReading = editing !== undefined && pronunciation === (editing.aliases?.[0] ?? '');
     if (pronunciation && !sameReading && !/^[ぁ-ゖーa-zA-Z\s]+$/u.test(pronunciation)) {
-      status.textContent = 'よみはひらがな・アルファベットで入力してください。';
+      reading.setAttribute('aria-invalid', 'true');
+      setStatus('よみはひらがな・アルファベットで入力してください。', true);
       return;
     }
     if (entries.some(entry => entry !== editing && entry.canonical === canonical)) {
-      status.textContent = 'この単語は登録済みです。一覧の「編集」から変更できます。';
+      setStatus('この単語は登録済みです。一覧の「編集」から変更できます。', true);
       return;
     }
     const aliases = sameReading ? editing?.aliases : pronunciation ? [pronunciation] : [];
     const entry: GlossaryEntry = { canonical, aliases };
     const next = editing ? entries.map(old => old === editing ? entry : old) : [...entries, entry];
     if (next.length > 100 || next.map(item => [item.canonical, ...item.aliases ?? []].join(', ')).join('\n').length > 2000) {
-      status.textContent = '辞書は100語・合計2000文字以内で登録してください。';
+      setStatus('辞書は100語・合計2000文字以内で登録してください。', true);
       return;
     }
     persist(next);
   });
   add.addEventListener('click', () => {
     resetEditor();
-    status.textContent = '';
+    setStatus('');
     showEditor(true);
   });
   browse.addEventListener('click', () => {
     lifecycle.onOpen?.();
     dialog.hidden = false;
-    status.textContent = '';
+    setStatus('');
     resetEditor();
     showEditor(false);
   });
   back.addEventListener('click', () => {
     resetEditor();
-    status.textContent = '';
+    setStatus('');
     showEditor(false);
   });
   closeButton.addEventListener('click', close);
