@@ -146,6 +146,11 @@ const elements = {
   detailHistoryStatus: requiredElement<HTMLElement>('detail-history-status'),
   detailHistoryStatusMessage: requiredElement<HTMLElement>('detail-history-status-message'),
   detailHistoryRetryButton: requiredElement<HTMLButtonElement>('detail-history-retry-button'),
+  detailViewSwitch: requiredElement<HTMLElement>('detail-view-switch'),
+  detailViewSummary: requiredElement<HTMLButtonElement>('detail-view-summary'),
+  detailViewTranscript: requiredElement<HTMLButtonElement>('detail-view-transcript'),
+  detailSummaryToggle: requiredElement<HTMLButtonElement>('detail-summary-toggle'),
+  detailSummaryContent: requiredElement<HTMLElement>('detail-summary-content'),
   detailSummarySection: requiredElement<HTMLElement>('detail-summary-section'),
   detailSummaryTitle: requiredElement<HTMLElement>('detail-summary-title'),
   detailSummaryText: requiredElement<HTMLElement>('detail-summary-text'),
@@ -243,6 +248,8 @@ let meetingSettingsSnapshot: MeetingSettingsSnapshot | null = null;
 let endedMeetingSnapshot: EndedMeetingSnapshot | null = null;
 type MeetingDetailSource = { kind: 'current' } | { kind: 'persisted'; meetingId: string } | null;
 let meetingDetailSource: MeetingDetailSource = null;
+type PersistedDetailPanel = 'summary' | 'transcript';
+let persistedDetailPanel: PersistedDetailPanel | null = null;
 let currentMeetingPersisted = false;
 let pageUnloading = false;
 let handledDeleteState: MeetingHistoryDeleteState | null = null;
@@ -390,6 +397,8 @@ elements.renameMeetingHistoryForm.addEventListener('submit', (event) => {
 });
 elements.homeHistoryRetryButton.addEventListener('click', () => void meetingHistoryListController.retry());
 elements.detailHomeButton.addEventListener('click', returnHomeFromDetail);
+elements.detailViewSummary.addEventListener('click', () => selectPersistedDetailPanel('summary'));
+elements.detailViewTranscript.addEventListener('click', () => selectPersistedDetailPanel('transcript'));
 elements.detailShareButton.addEventListener('click', () => {
   const history = meetingHistoryDetailController.state;
   if (meetingDetailSource?.kind === 'persisted') {
@@ -1146,9 +1155,24 @@ function resetSummaryView(): void {
   renderFinalMeetingSummary(elements.detailSummaryText, elements.finalSummary, finalSummaryController.state);
 }
 
+function selectPersistedDetailPanel(panel: PersistedDetailPanel): void {
+  if (meetingDetailSource?.kind !== 'persisted' || elements.detailViewSwitch.hidden) return;
+  persistedDetailPanel = panel;
+  elements.detailSummarySection.hidden = panel !== 'summary';
+  elements.detailSummarySection.setAttribute('aria-hidden', String(panel !== 'summary'));
+  elements.detailTranscriptSection.hidden = panel !== 'transcript';
+  elements.detailTranscriptSection.setAttribute('aria-hidden', String(panel !== 'transcript'));
+  elements.detailViewSummary.setAttribute('aria-pressed', String(panel === 'summary'));
+  elements.detailViewTranscript.setAttribute('aria-pressed', String(panel === 'transcript'));
+}
+
 function renderDetailView(): void {
   if (meetingDetailSource?.kind === 'persisted') {
-    elements.detailShareButton.hidden = meetingHistoryDetailController.state.status !== 'ready';
+    const history = meetingHistoryDetailController.state;
+    const state = history.status === 'ready' && history.record.meetingId !== meetingDetailSource.meetingId
+      ? { status: 'loading' as const, meetingId: meetingDetailSource.meetingId }
+      : history;
+    elements.detailShareButton.hidden = state.status !== 'ready';
     elements.detailShareButton.disabled = false;
     renderPersistedMeetingHistoryDetail({
       title: elements.detailTitle,
@@ -1164,11 +1188,24 @@ function renderDetailView(): void {
       transcript: elements.detailTranscript,
       transcriptEmpty: elements.detailTranscriptEmpty,
       persistenceNote: elements.detailPersistenceNote,
-    }, meetingHistoryDetailController.state, (value) => formatMeetingDate(Date.parse(value)), formatDuration);
+    }, state, (value) => formatMeetingDate(Date.parse(value)), formatDuration);
+    elements.detailViewSwitch.hidden = state.status !== 'ready';
+    elements.detailSummaryToggle.hidden = true;
+    elements.detailSummaryContent.hidden = false;
+    if (state.status === 'ready') {
+      selectPersistedDetailPanel(persistedDetailPanel ?? (state.record.finalSummary ? 'summary' : 'transcript'));
+    }
     renderMeetingHistoryDeleteState();
     return;
   }
 
+  elements.detailViewSwitch.hidden = true;
+  if (elements.detailSummaryToggle.hidden) {
+    elements.detailSummaryToggle.hidden = false;
+    elements.detailSummaryContent.hidden = elements.detailSummaryToggle.getAttribute('aria-expanded') !== 'true';
+  }
+  elements.detailSummarySection.removeAttribute('aria-hidden');
+  elements.detailTranscriptSection.removeAttribute('aria-hidden');
   elements.detailShareButton.hidden = !endedMeetingSnapshot;
   elements.detailShareButton.disabled = sessionTransition || finalSummaryController.retryInProgress;
   elements.detailHistoryStatus.hidden = true;
@@ -1392,6 +1429,13 @@ function currentPageMeetingHistory(): CurrentPageMeetingHistoryItem | null {
 
 function openCurrentMeetingDetail(): void {
   if (meetingHistoryDeleteController.state.status === 'deleting') return;
+  const saved = meetingHistoryListController.state.records.find(({ meetingId }) => meetingId === endedMeetingSnapshot?.meetingId);
+  const summary = finalSummaryController.state;
+  if (saved && (saved.finalSummary || summary.status === 'disabled')) {
+    openPersistedMeetingDetail(saved.meetingId);
+    return;
+  }
+  // Keep the live detail path when a final summary is still running or can be retried.
   meetingHistoryDeleteController.clear();
   meetingHistoryDetailController.clear();
   meetingDetailSource = { kind: 'current' };
@@ -1404,6 +1448,7 @@ function openPersistedMeetingDetail(meetingId: string): void {
   if (meetingHistoryDeleteController.state.status === 'deleting') return;
   meetingHistoryDeleteController.clear();
   meetingDetailSource = { kind: 'persisted', meetingId };
+  persistedDetailPanel = null;
   setHistoryExpanded(false);
   setAppState(transitionAppView(appState, 'open-persisted-detail'));
   elements.detailTitle.focus();

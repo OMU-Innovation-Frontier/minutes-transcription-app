@@ -318,6 +318,12 @@ button:disabled { cursor: not-allowed; opacity: 0.48; }
 .detail-history-status { margin: 0.5rem 1.15rem 0; padding: 0.5rem; border: 1px solid var(--line); border-radius: 0.5rem; }
 .detail-history-status p { margin: 0; }
 .detail-history-status button { margin-top: 0.4rem; }
+#detail-view-switch { display: flex; flex-wrap: wrap; gap: 0.35rem; width: min(100%, 960px); margin-inline: auto; padding: 0 clamp(1.5rem, 5vw, 4rem) 0.75rem; }
+#detail-view-switch button { min-height: 44px; padding: 0.45rem 0.85rem; border: 1px solid var(--line); border-radius: 0.65rem; background: var(--surface); font-weight: 650; cursor: pointer; }
+#detail-view-switch button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-hover); }
+#meeting-detail-view:has(#detail-view-switch:not([hidden])) :is(.detail-summary, .detail-transcript-section) { position: static; flex: 1; width: min(100%, 960px); height: auto; padding: 0 clamp(1.5rem, 5vw, 4rem) 0.75rem; border: 0; border-radius: 0; box-shadow: none; }
+#meeting-detail-view:has(#detail-view-switch:not([hidden])) .detail-summary-heading { min-height: 2rem; }
+#meeting-detail-view:has(#detail-view-switch:not([hidden])) :is(.persistence-note, .persisted-detail-actions) { position: static; padding: 0.35rem 1.5rem; }
 .detail-summary p { color: var(--muted); line-height: 1.65; }
 .detail-panels h2 { margin-bottom: 0.5rem; }
 .persisted-utterance__original-toggle { margin-top: 0.8rem; padding: 0; border: 0; color: var(--accent); background: transparent; font: inherit; text-decoration: underline; cursor: pointer; }
@@ -417,9 +423,15 @@ button:disabled { cursor: not-allowed; opacity: 0.48; }
 .settings-panel .glossary-browser-header h2 { font-size: 1.15rem; }
 #settings-panel .settings-panel__sheet { left: 0; right: auto; }
 .dictionary-panel { margin: 0; }
-.dictionary-panel .settings-panel__sheet { padding-bottom: 6rem; }
-#dictionary-button { position: fixed; top: 1rem; right: 1rem; z-index: 65; background: var(--surface); }
-.dictionary-add { position: fixed; right: 1.5rem; bottom: 1.5rem; width: 52px; height: 52px; padding: 0; border: 0; border-radius: 50%; background: var(--accent); color: #fff; font-size: 1.8rem; box-shadow: 0 12px 30px rgb(37 99 235 / 20%); cursor: pointer; }
+.dictionary-panel .settings-panel__sheet:has(#setup-glossary-browser:not([hidden])) { display: flex; flex-direction: column; padding-bottom: 1.5rem; overflow: hidden; }
+#setup-glossary-browser { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+#setup-glossary-browser .glossary-list { flex: 1; min-height: 0; overflow-y: auto; padding-inline-end: 0.25rem; }
+#dictionary-button { position: fixed; top: 1rem; right: 1rem; z-index: 65; border: 1px solid var(--line); border-radius: 0.65rem 1rem 1rem 0.65rem; background: var(--surface-soft); }
+#dictionary-button:hover:not(:disabled) { background: var(--line); }
+.dictionary-add { align-self: center; flex: none; width: 52px; height: 52px; margin-top: 0.75rem; padding: 0; border: 0; border-radius: 50%; background: var(--accent); color: #fff; font-size: 1.8rem; box-shadow: 0 12px 30px rgb(37 99 235 / 20%); cursor: pointer; }
+#setup-glossary-status:empty { margin: 0; }
+#setup-glossary-status[data-kind="error"] { color: var(--danger); }
+#setup-glossary-reading[aria-invalid="true"] { border-color: var(--danger); }
 .glossary-row { display: flex; align-items: start; gap: 0.5rem; }
 .glossary-entry { flex: 1; min-width: 0; display: grid; justify-content: start; }
 .glossary-menu { position: relative; flex: 0 0 auto; }

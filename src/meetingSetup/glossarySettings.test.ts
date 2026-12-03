@@ -65,8 +65,15 @@ it('rejects invalid readings and duplicate words while allowing a word without a
   field('setup-glossary-reading').value = '漢字';
   submit();
   expect(save).not.toHaveBeenCalled();
-  expect(document.getElementById('setup-glossary-status')?.textContent).toContain('ひらがな');
+  const status = document.getElementById('setup-glossary-status')!;
+  expect(status.textContent).toContain('ひらがな');
+  expect(status.dataset.kind).toBe('error');
+  expect(field('setup-glossary-reading').getAttribute('aria-invalid')).toBe('true');
+  expect(document.getElementById('setup-glossary-help')?.textContent).toBe('※アルファベット・ひらがなのみ');
   field('setup-glossary-reading').value = '';
+  field('setup-glossary-reading').dispatchEvent(new Event('input'));
+  expect(field('setup-glossary-reading').hasAttribute('aria-invalid')).toBe(false);
+  expect(status.textContent).toBe('');
   submit();
   expect(save).toHaveBeenCalledWith('単語');
   document.getElementById('setup-glossary-add')!.click();

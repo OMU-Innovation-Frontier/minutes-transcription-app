@@ -185,7 +185,7 @@ export function initializeWorkspacePresentation(): () => void {
   };
   detailToggle?.addEventListener('click', () => setDetailExpanded(detailContent?.hidden ?? true), options);
   detailContent?.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape') return;
+    if (event.key !== 'Escape' || detailToggle?.hidden) return;
     setDetailExpanded(false);
     detailToggle?.focus();
   }, options);
