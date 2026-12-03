@@ -36,7 +36,7 @@ Cloudflare Worker `minutes` の **Settings → Variables and Secrets** で `OPEN
 
 ## Groq Whisper STT MVP
 
-「新規会議」を押すとGroq Whisperで録音が始まります。ブラウザーで16 kHz mono PCM16へ変換した音声をWebSocket経由でサーバーへ送り、VADで確定した発話だけをGroqへ送信します。結果は発話終了後に表示します。
+文字起こしモデルにGroq Whisperを選んだ状態で「新規会議」を始めると、Groq Whisperで録音します。ブラウザーで16 kHz mono PCM16へ変換した音声をWebSocket経由でサーバーへ送り、VADで確定した発話だけをGroqへ送信します。結果は発話終了後に表示します。
 
 セットアップ:
 
@@ -58,28 +58,23 @@ No Alibaba account, API key, Workspace ID, Free Quota Only setting, payment meth
 
 ブラウザーマイクの音声をリアルタイムに文字起こしし、会議中の発話を読みやすく確認するための議事録アプリです。Vite + TypeScriptのフロントエンドと、Node.js + TypeScript + WebSocketのバックエンドで構成されています。
 
-現在は一般公開前の開発段階です。団体内の少人数試験では、上記の限定公開設定を有効にし、RenderのHTTPS公開先を使用します。入室状態ごとに録音の再接続と要約利用量を分離します。個別アカウント・共有履歴・組織単位の権限管理は今回の対象外です。
+リポジトリには Cloudflare Workers 向けの構成と、合言葉で入室する Render + Supabase 向けの限定公開構成があります。配備手順と、実際にどこまで利用できるかは区別してください。外部サービスの利用には、その環境での設定と確認が必要です。
 
 ## 現在できること
 
-- home / meeting / meeting-detailの3画面
-- 日本語・英語のリアルタイム文字起こし
-- ブラウザー認識、決定論的Mock、WebSocket Mock、Local Whisper
-- 16 kHz mono PCM16、VAD、audio_ack、PendingAudioQueue、resume / reconnect、stop flush
-- Whisper原文の`rawText`と、安全検証後の`correctedText`の分離保持
-- 外部送信しないMock整文、整文状態、`uncertainParts`
-- Whisper原文の確認、最新発話中心のスクロールUI
-- ブラウザーIndexedDBへの未ack音声と整文レコードの保存
-- ライブ要約と会議終了時の最終要約・決定事項・TODO表示（Mock／明示設定したOpenAI）
+- ブラウザーでの文字起こし。ブラウザー認識、Mock、Local Whisperのほか、環境を設定するとGroq WhisperやSonioxを選択できます。
+- Sonioxで話者を匿名ラベルに分離。途中要約で発言を根拠とした名前候補が出る場合があり、利用者が確認した名前だけを同じ会議に反映します。
+- 文字起こし原文を保持したまま整文し、途中要約・最終要約・決定事項・TODOを表示。外部AIには設定と同意が必要です。
+- 会議履歴を同じブラウザーに保存し、再読込後に開く。保存済み履歴の検索、会議名の変更、個別削除にも対応しています。
+- 途中保存した会議は、再読込時に確定済みの発話を復元できます。マイクは自動では再開しません。
+- 最終要約のPDF保存と、対応端末の共有メニューを使ったPDF共有。[履歴・PDFの手順](docs/HISTORY_ACTIONS.md)
+- 設定した環境での合言葉認証。Renderの限定公開構成では、全員共通の利用上限も設定できます。
 
-## 現在できないこと
+## 未対応または検証が必要なこと
 
-- 実LLMによる整文品質の提供
-- 要約AIの本運用
-- 会議履歴の完全な永続化とページ再読込復元
-- 認証、権限管理、複数利用者・複数会議の分離
-- エクスポート、高度な検索、発言者識別
-- HTTPSや外部公開を前提とした運用
+- 個別アカウント、組織単位の権限管理、クラウド履歴・端末間同期、共有リンクは未対応です。
+- 過去の会議を横断してチャットで質問する機能や、文字起こし本文を含めたPDF出力はありません。
+- 長時間の録音や端末・ブラウザーによる差、文字起こしや要約の精度には追加検証が必要です。
 
 詳細は[現在の制限](docs/CURRENT_LIMITATIONS.md)を参照してください。
 
@@ -137,7 +132,7 @@ LOCAL_STT_DEBUG_AUDIO=false
 
 Node.jsサーバーの上位処理は`SttProvider`だけを扱います。セッション設定、sequence付き音声チャンク、partial/finalを含む共通結果、停止、破棄がこの境界です。Local Whisperは`LocalWhisperServerProvider`内でVADを行い、既定のwhisper.cppまたは明示設定されたApple Silicon向けMLX Whisperへ渡し、実在するfinalだけを共通結果へ変換します。
 
-将来クラウドSTTを追加する場合は`server/src/providers/providerFactory.ts`へ新しい`SttProvider`実装を登録します。WebSocket、`TranscriptStore`、整文、要約、IndexedDB、UIはprovider固有SDKを直接参照しません。クラウド接続、APIキー、モデル、課金パッケージは現在追加されていません。
+Node.js側のプロバイダー選択は`server/src/providers/providerFactory.ts`で行います。Groq WhisperとSonioxの外部接続にはサーバー側の設定が必要です。録音・文字起こし、整文、要約、保存の責務は分離し、APIキーはブラウザーへ渡しません。Fun-ASRの実接続は未検証です。
 
 詳しい手順は[Windowsセットアップ](docs/SETUP_WINDOWS.md)と[macOSセットアップ](docs/SETUP_MACOS.md)、Local Whisperの構成は[LOCAL_WHISPER_REALTIME.md](docs/LOCAL_WHISPER_REALTIME.md)を参照してください。
 
