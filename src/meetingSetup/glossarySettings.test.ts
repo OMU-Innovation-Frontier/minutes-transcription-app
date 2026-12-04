@@ -27,7 +27,7 @@ it('adds hiragana and alphabet readings, restores the list and edits existing al
   submit();
   expect(document.getElementById('setup-glossary-browser')?.hidden).toBe(false);
   expect([...document.querySelectorAll('#setup-glossary-list strong')].map(item => item.textContent))
-    .toEqual(['API', 'Soniox', 'Minutes']);
+    .toEqual(['API', 'Minutes', 'Soniox']);
   document.querySelector<HTMLElement>('[aria-label="Sonioxの操作"]')!.click();
   document.querySelector<HTMLButtonElement>('[aria-label="Sonioxを編集"]')!.click();
   expect(document.getElementById('setup-glossary-browser')?.hidden).toBe(true);
@@ -81,4 +81,24 @@ it('rejects invalid readings and duplicate words while allowing a word without a
   submit();
   expect(save).toHaveBeenCalledTimes(1);
   expect(document.getElementById('setup-glossary-status')?.textContent).toContain('登録済み');
+});
+
+it('lists Japanese words by reading before Latin words by spelling regardless of their readings', () => {
+  document.body.innerHTML = readFileSync('index.html', 'utf8');
+  const save = vi.fn();
+  initializeGlossarySettings([
+    'Minutes, あ',
+    '涼, りょう',
+    '大阪公立大学, おおさかこうりつだいがく',
+    'カナ',
+    'Mani, わ',
+    'ＡＰＩ',
+    '漢字',
+    '田口, たぐち',
+  ].join('\n'), save);
+
+  document.getElementById('dictionary-button')!.click();
+  expect([...document.querySelectorAll('#setup-glossary-list strong')].map(item => item.textContent))
+    .toEqual(['大阪公立大学', 'カナ', '田口', '涼', 'ＡＰＩ', 'Mani', 'Minutes', '漢字']);
+  expect(save).not.toHaveBeenCalled();
 });
