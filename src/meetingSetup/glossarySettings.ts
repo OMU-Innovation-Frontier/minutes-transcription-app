@@ -43,14 +43,14 @@ export function initializeGlossarySettings(
     browse.focus();
   }
 
-  function sortKey(entry: GlossaryEntry): string {
-    return (entry.aliases?.[0] || entry.canonical).normalize('NFKC').toLowerCase()
-      .replace(/[ァ-ヶ]/gu, character => String.fromCharCode(character.charCodeAt(0) - 0x60));
-  }
+  function sortKey(entry: GlossaryEntry): { group: number; value: string } {
+    const canonical = entry.canonical.normalize('NFKC').toLowerCase();
+    if (/^\p{Script=Latin}/u.test(canonical)) return { group: 1, value: canonical };
 
-  function sortGroup(key: string): number {
-    if (/^[a-z]/u.test(key)) return 0;
-    return /^[ぁ-ゖ]/u.test(key) ? 1 : 2;
+    const reading = (entry.aliases?.[0] || entry.canonical).normalize('NFKC')
+      .replace(/[ァ-ヶ]/gu, character => String.fromCharCode(character.charCodeAt(0) - 0x60));
+    if (/^[ぁ-ゖ]/u.test(reading)) return { group: 0, value: reading };
+    return { group: 2, value: canonical };
   }
 
   function resetEditor(): void {
@@ -77,7 +77,7 @@ export function initializeGlossarySettings(
     const ordered = [...entries].sort((a, b) => {
       const first = sortKey(a);
       const second = sortKey(b);
-      return sortGroup(first) - sortGroup(second) || first.localeCompare(second, 'ja')
+      return first.group - second.group || first.value.localeCompare(second.value, first.group === 1 ? 'en' : 'ja')
         || a.canonical.localeCompare(b.canonical, 'ja');
     });
     for (const entry of ordered) {
