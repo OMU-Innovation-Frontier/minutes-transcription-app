@@ -1,3 +1,4 @@
+import { projectFinalSummarySentences } from './finalSummaryProjection.js';
 import { SummaryProviderError, readBoundedJson, summaryInstructions, collectEvidenceIds, withAbort, isObject } from './summaryProviderCommon.js';
 import {
   FINAL_SUMMARY_JSON_SCHEMA,
@@ -82,7 +83,7 @@ export class GroqSummaryProvider implements SummaryProvider {
       this.options.finalModel,
       'final_meeting_summary',
       FINAL_SUMMARY_JSON_SCHEMA,
-      { expectedVersion, liveSummary: input.liveSummary, completedSentences: input.sentences },
+      { expectedVersion, liveSummary: input.liveSummary, completedSentences: projectFinalSummarySentences(input.sentences) },
     );
     const summary = validateFinalMeetingSummary(value, allowedIds);
     if (summary.version !== expectedVersion) throw new Error('最終要約versionが期待値と一致しません。');
