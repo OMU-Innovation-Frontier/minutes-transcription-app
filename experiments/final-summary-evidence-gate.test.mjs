@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import { test } from 'vitest';
 import { inspectDecisionEvidence } from './final-summary-evidence-gate.mjs';
 
 const classify=(texts,refs)=>inspectDecisionEvidence(refs??texts.map((_,i)=>String(i)),new Map(texts.map((x,i)=>[String(i),x])));
