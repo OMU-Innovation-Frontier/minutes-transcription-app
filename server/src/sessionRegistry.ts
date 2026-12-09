@@ -71,6 +71,7 @@ export class TranscriptionSessionRegistry {
         language: message.language,
         mimeType: message.audioFormat,
         groqModel: message.groqModel,
+        ...(message.provider === 'soniox' && message.meetingContext ? { meetingContext: message.meetingContext } : {}),
       });
     } catch (error) {
       await provider.dispose();

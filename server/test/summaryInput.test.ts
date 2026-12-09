@@ -13,8 +13,17 @@ describe('summary request boundary', () => {
     expect(validateSummaryInput(input, true)).toEqual(input);
     expect(validateSummaryInput({ meetingId: 'meeting-1', newSentences: [sentence], previousSummary: null }, false).newSentences).toEqual([sentence]);
   });
+  it('normalizes meeting context and omits empty context', () => {
+    expect(validateSummaryInput({ ...input, meetingContext: { agenda: ' 合成 ', terms: ['TEST-X', 'TEST-X', ' '] } }, true))
+      .toEqual({ ...input, meetingContext: { agenda: '合成', terms: ['TEST-X'] } });
+    expect(validateSummaryInput({ ...input, meetingContext: { agenda: ' ', terms: [] } }, true)).toEqual(input);
+  });
+
   it.each([
     null, [], {}, { ...input, meetingId: '../secret' }, { ...input, extra: 'do not transmit' },
+    { ...input, meetingContext: { agenda: 'a'.repeat(121) } },
+    { ...input, meetingContext: { terms: Array.from({ length: 11 }, () => 'TEST-X') } },
+    { ...input, meetingContext: { instructions: 'unrecognized field' } },
     { ...input, audio: 'do not transmit' }, { ...input, sentences: [] }, { ...input, sentences: [sentence, sentence] },
     { ...input, sentences: [{ ...sentence, interim: true }] }, { ...input, sentences: [{ ...sentence, text: '' }] },
     { ...input, sentences: [{ ...sentence, endTime: -1 }] }, { ...input, sentences: [{ ...sentence, startTime: NaN }] },

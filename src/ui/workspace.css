@@ -21,10 +21,27 @@ body { overflow: hidden; }
 .history-entry__surface strong { font-size: 0.95rem; font-weight: 600; }
 .history-entry__surface time { font-size: 0.8rem; }
 .history-entry__menu { display: flex; gap: 0.25rem; padding: 0.35rem; border: 0; box-shadow: 0 8px 28px rgb(23 32 51 / 12%); }
-.home-view { position: relative; padding: clamp(2rem, 6vw, 5rem); }
+.home-view { position: relative; padding: clamp(1rem, 4vw, 4rem); overflow-y: auto; }
 .home-hero { position: static; width: min(32rem, 100%); padding: 0; }
 .home-hero h1 { font-size: clamp(1.75rem, 3vw, 2.4rem); font-weight: 650; letter-spacing: -0.04em; }
 .home-hero > p { margin: 0.85rem 0 0; font-size: 0.95rem; }
+.meeting-context { margin: 1rem 0; text-align: start; }
+.meeting-context > summary { cursor: pointer; font-weight: 600; }
+.meeting-context__fields { display: grid; gap: 0.4rem; margin-top: 0.7rem; }
+.meeting-context__fields p { margin: 0; font-size: 0.85rem; }
+#meeting-context-disclosure { color: var(--muted); margin-bottom: 0.4rem; }
+.meeting-context__fields label { font-size: 0.9rem; }
+.meeting-context__fields :is(input, textarea) {
+  min-width: 0;
+  width: 100%;
+  padding: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+.meeting-context__fields textarea { resize: vertical; }
 .workspace-icon, .icon-action {
   display: inline-grid; position: relative; width: 2.75rem; height: 2.75rem;
   min-width: 2.75rem; min-height: 2.75rem; margin: 0; padding: 0;
@@ -148,5 +165,5 @@ details[open]:not(.utterance):not(.history-entry__actions):not(.glossary-menu) >
   .meeting-controls .meeting-controls__inner, .meeting-controls:has(#start-button[data-mode="stop"]) .meeting-controls__inner { position: static; opacity: 1; pointer-events: auto; transform: none; }
   .meeting-controls .meeting-timer, .meeting-controls:has(#start-button):hover .meeting-timer, .meeting-controls:has(#start-button):focus-within .meeting-timer { opacity: 1; transform: none; }
 }
-@media (max-height: 480px) { .home-hero { transform: translateY(-2rem); } .home-hero h1 { font-size: 1.5rem; } .home-hero > p { font-size: 0.85rem; } }
+@media (max-height: 480px) { .home-hero:not(:has(.meeting-context[open])) { transform: translateY(-2rem); } .home-hero h1 { font-size: 1.5rem; } .home-hero > p { font-size: 0.85rem; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }

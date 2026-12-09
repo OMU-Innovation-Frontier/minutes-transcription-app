@@ -20,6 +20,21 @@ describe('WebSocket protocol', () => {
       .toEqual({ type: 'stop', sessionId: 'session-1' });
   });
 
+  it('validates meeting context on Soniox start messages only', () => {
+    const start = { type: 'start', sessionId: 'session-1', language: 'ja', audioFormat: 'audio/pcm', provider: 'soniox' };
+    const meetingContext = { agenda: '合成の試験', terms: ['TEST-X'] };
+    expect(parseClientControlMessage(JSON.stringify({ ...start, meetingContext }))).toMatchObject({ meetingContext });
+    for (const message of [
+      { ...start, provider: 'groq-whisper', meetingContext },
+      { ...start, type: 'resume', lastAcknowledgedSequence: 0, meetingContext },
+      { ...start, meetingContext: { terms: [false] } },
+      { ...start, meetingContext: { terms: ['a'.repeat(41)] } },
+    ]) {
+      expect(() => parseClientControlMessage(JSON.stringify(message)))
+        .toThrowError(expect.objectContaining({ code: 'invalid_meeting_context' }));
+    }
+  });
+
   it('validates resume and audio acknowledgement messages', () => {
     expect(parseClientControlMessage(JSON.stringify({
       type: 'resume', sessionId: 'session-1', language: 'ja',

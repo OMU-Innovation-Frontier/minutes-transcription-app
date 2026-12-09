@@ -48,9 +48,14 @@ export class SonioxProvider implements SttProvider {
       socket.listen((data) => this.receive(socket, data), (code) => {
         if (socket === this.socket) this.fail(this.closedError(code));
       });
+      const meetingContext = config.meetingContext;
       socket.send(JSON.stringify({
         model: MODEL, audio_format: 'pcm_s16le', sample_rate: 16_000, num_channels: 1,
         language_hints: [config.language], enable_speaker_diarization: true,
+        ...(meetingContext ? { context: {
+          ...(meetingContext.agenda ? { general: [{ key: 'topic', value: meetingContext.agenda }] } : {}),
+          ...(meetingContext.terms ? { terms: meetingContext.terms } : {}),
+        } } : {}),
       }));
       this.keepalive = setInterval(() => {
         if (socket === this.socket && !this.stopPromise && Date.now() - this.lastAudioAt >= 5_000) {

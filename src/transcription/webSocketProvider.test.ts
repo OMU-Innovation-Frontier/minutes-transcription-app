@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { decodeAudioFrame } from '../../shared/protocol';
+import { decodeAudioFrame, parseClientControlMessage } from '../../shared/protocol';
+import { TranscriptionSessionRegistry } from '../../server/src/sessionRegistry';
+import { SonioxProvider } from '../../server/src/providers/soniox/sonioxProvider';
 import type { AudioChunk } from '../audio/types';
 import { MemoryPendingAudioStorage, PendingAudioQueue } from '../audio/pendingAudioQueue';
 import { WebSocketSpeechToTextProvider } from './webSocketProvider';
@@ -111,6 +113,44 @@ describe('WebSocketSpeechToTextProvider', () => {
       audioFormat: 'audio/webm;codecs=opus',
     });
     expect(harness.states).toEqual(['connecting', 'ready']);
+  });
+
+  it('passes Soniox start context through the server registry to the provider configuration', async () => {
+    const send = vi.fn();
+    const registry = new TranscriptionSessionRegistry(
+      () => new SonioxProvider({ externalEnabled: true, apiKey: String(true) },
+        async () => ({ bufferedAmount: 0, send, close: vi.fn(), listen: vi.fn() })),
+      { resumeTtlMs: 1_000, maxSessions: 1 },
+    );
+    const meetingContext = { agenda: '合成の試験計画', terms: ['TEST-X', 'テスト太郎'] };
+    const harness = createHarness({ mode: 'soniox' });
+    const started = harness.provider.start({
+      ...options(harness), audioFormat: 'audio/pcm;rate=16000;channels=1;format=s16le', meetingContext,
+    });
+    const socket = harness.sockets[0]!;
+    socket.open();
+    const message = parseClientControlMessage(String(socket.sent[0]));
+    if (message.type !== 'start') throw new Error('expected a start message');
+    try {
+      await registry.start(1, message, vi.fn());
+      socket.message({ type: 'ready', sessionId: message.sessionId });
+      await started;
+      expect(JSON.parse(String(send.mock.calls[0]?.[0]))).toMatchObject({
+        context: { general: [{ key: 'topic', value: meetingContext.agenda }], terms: meetingContext.terms },
+      });
+    } finally {
+      await registry.closeAll();
+    }
+  });
+
+  it('keeps context out of non-Soniox transcription requests', async () => {
+    const harness = createHarness({ mode: 'groq-whisper' });
+    const started = harness.provider.start({ ...options(harness), meetingContext: { agenda: 'Synthetic topic' } });
+    const socket = harness.sockets[0]!;
+    socket.open();
+    socket.message({ type: 'ready', sessionId: 'session-1' });
+    await started;
+    expect(JSON.parse(String(socket.sent[0]))).not.toHaveProperty('meetingContext');
   });
 
   it('sends sequenced binary audio only after ready', async () => {

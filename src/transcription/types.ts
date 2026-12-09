@@ -1,3 +1,4 @@
+import type { MeetingContext } from '../../shared/meetingContext';
 import type { GroqWhisperModel } from '../../shared/protocol';
 import type { AudioChunk } from '../audio/types';
 import type { TranscriptCorrection } from '../../shared/correction';
@@ -114,6 +115,7 @@ export interface StartTranscriptionOptions {
   language: TranscriptionLanguage;
   audioFormat: string;
   groqModel?: GroqWhisperModel;
+  meetingContext?: MeetingContext;
   callbacks?: SpeechToTextCallbacks;
 }
 
