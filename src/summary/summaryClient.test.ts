@@ -431,7 +431,7 @@ describe('manual interim summaries', () => {
     h.coordinator.add([sentence('one'), sentence('two')]);
     expect(h.update).toHaveBeenCalledTimes(1);
     await h.coordinator.flushLive();
-    expect(h.update).toHaveBeenLastCalledWith('manual', live(1), [toSummarySentence(sentence('two'))], 'mock');
+    expect(h.update).toHaveBeenLastCalledWith('manual', live(1), [toSummarySentence(sentence('two'))], 'mock', undefined);
     h.coordinator.dispose();
   });
 

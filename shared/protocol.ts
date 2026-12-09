@@ -1,3 +1,4 @@
+import { parseMeetingContext, type MeetingContext } from './meetingContext.js';
 import { isSpeakerLabel } from './sonix.js';
 
 export const PROTOCOL_VERSION = 1;
@@ -91,6 +92,7 @@ export type ClientControlMessage =
       audioFormat: string;
       provider?: ServerProviderRequest;
       groqModel?: GroqWhisperModel;
+      meetingContext?: MeetingContext;
     }
   | ResumeMessage
   | {
@@ -265,11 +267,19 @@ export function parseClientControlMessage(text: string): ClientControlMessage {
       provider,
       ...(groqModel === undefined ? {} : { groqModel }),
     };
+    if (value.meetingContext !== undefined && (value.type !== 'start' || provider !== 'soniox')) {
+      throw new ProtocolValidationError('invalid_meeting_context', '会議コンテキストはSonioxの開始時に指定できます。');
+    }
     if (value.type === 'resume') {
       assertSequence(value.lastAcknowledgedSequence, true);
       return { type: 'resume', ...common, lastAcknowledgedSequence: value.lastAcknowledgedSequence };
     }
-    return { type: 'start', ...common };
+    try {
+      const meetingContext = parseMeetingContext(value.meetingContext);
+      return { type: 'start', ...common, ...(meetingContext ? { meetingContext } : {}) };
+    } catch {
+      throw new ProtocolValidationError('invalid_meeting_context', '会議コンテキストの入力が不正です。');
+    }
   }
   if (value.type === 'stop' || value.type === 'cancel' || value.type === 'ping') {
     assertSessionId(value.sessionId);

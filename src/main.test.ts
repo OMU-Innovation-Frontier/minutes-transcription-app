@@ -358,3 +358,82 @@ it('displays Soniox speaker text while recording and saves only confirmed turns'
   expect(detail).not.toContain('合成の速報');
   expect(document.getElementById('interim-text')?.textContent).toBe('');
 });
+
+it('uses optional meeting context from the home screen for Soniox and both summaries only for that meeting', async () => {
+  vi.resetModules();
+  vi.stubGlobal('indexedDB', {});
+  const request = vi.fn(async (url: string, init?: RequestInit) => {
+    const final = url.endsWith('/final');
+    const body = init?.body ? JSON.parse(String(init.body)) : null;
+    return Response.json(url.endsWith('/api/transcription/status') ? { sonioxRecordingLimitMs: 600_000 }
+      : url.endsWith('/live') ? { version: 1, topic: null, keyPoints: [], decisions: [], actionItems: [], openQuestions: [] }
+      : final ? { version: (body.liveSummary?.version ?? 0) + 1, overview: '合成要約', agenda: [], keyPoints: [], decisions: [], unresolvedItems: [], actionItems: [], nextChecks: [] }
+      : { enabled: true, provider: 'groq', apiUsed: true, intervalSeconds: 10 });
+  });
+  vi.stubGlobal('fetch', request);
+  document.body.innerHTML = readFileSync('index.html', 'utf8');
+  await import('./main');
+  const soniox = document.querySelector<HTMLOptionElement>('#setup-groq-model option[value="soniox"]')!;
+  await vi.waitFor(() => expect(soniox.hidden).toBe(false));
+  button('home-settings-button').click();
+  soniox.selected = true;
+  soniox.parentElement?.dispatchEvent(new Event('change'));
+  button('settings-close-button').click();
+
+  const fields = document.querySelector<HTMLDetailsElement>('#meeting-context-fields')!;
+  const agenda = input('meeting-context-agenda');
+  const terms = document.querySelector<HTMLTextAreaElement>('#meeting-context-terms')!;
+  fields.open = true;
+  startProvider.mockClear();
+  terms.value = Array.from({ length: 11 }, (_, i) => `TEST-${i}`).join('\n');
+  button('workspace-start-button').click();
+  expect(document.documentElement.dataset.appView).toBe('home');
+  expect(document.getElementById('meeting-context-error')?.hidden).toBe(false);
+  expect(startProvider).not.toHaveBeenCalled();
+
+  const meetingContext = { agenda: '合成の試験計画', terms: ['TEST-X', 'テスト太郎'] };
+  agenda.value = ` ${meetingContext.agenda} `;
+  terms.value = 'TEST-X\n テスト太郎 \n\nTEST-X';
+  const requestBodies = (path: string) => request.mock.calls
+    .filter(([url, init]) => url.endsWith(path) && init?.method === 'POST')
+    .map(([, init]) => JSON.parse(String(init?.body)));
+
+  for (const context of [meetingContext, undefined]) {
+    if (!context) {
+      expect(agenda.value).toBe('');
+      expect(terms.value).toBe('');
+      agenda.value = ' ';
+      terms.value = '\n ';
+    }
+    button('workspace-start-button').click();
+    await vi.waitFor(() => expect(button('end-meeting-button').disabled).toBe(false));
+    const options = startProvider.mock.lastCall![0];
+    expect(createProvider).toHaveBeenLastCalledWith('soniox');
+    expect(options.meetingContext).toEqual(context);
+    options.callbacks?.onTranscript?.({
+      sessionId: options.sessionId, segmentId: 'synthetic', sequence: 1, revision: 1,
+      text: '合成の発言です。', isFinal: true, language: 'ja-JP', provider: 'soniox', speakerLabel: '話者A',
+      startTime: 0, endTime: 1_000, createdAt: new Date().toISOString(),
+    });
+    await vi.waitFor(() => expect(button('summarize-now-button').disabled).toBe(false));
+    button('summarize-now-button').click();
+    const count = context ? 1 : 2;
+    await vi.waitFor(() => expect(requestBodies('/live')).toHaveLength(count));
+    button('end-meeting-button').click();
+    await vi.waitFor(() => expect(button('confirm-end-meeting-with-summary-button').disabled).toBe(false));
+    button('confirm-end-meeting-with-summary-button').click();
+    await vi.waitFor(() => {
+      expect(document.documentElement.dataset.appView).toBe('meeting-detail');
+      expect(button('new-meeting-button').disabled).toBe(false);
+      expect(requestBodies('/final')).toHaveLength(count);
+    });
+    for (const path of ['/live', '/final']) {
+      const body = requestBodies(path).at(-1);
+      if (context) expect(body.meetingContext).toEqual(context);
+      else expect(body).not.toHaveProperty('meetingContext');
+    }
+    expect(requestBodies('/live').at(-1).meetingId).toBe(requestBodies('/final').at(-1).meetingId);
+    button('detail-home-button').click();
+  }
+  expect(requestBodies('/final')[0].meetingId).not.toBe(requestBodies('/final')[1].meetingId);
+});

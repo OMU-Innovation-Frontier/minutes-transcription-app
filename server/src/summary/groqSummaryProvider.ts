@@ -61,6 +61,7 @@ export class GroqSummaryProvider implements SummaryProvider {
         expectedVersion,
         previousSummary: input.previousSummary,
         newCompletedSentences: input.newSentences,
+        meetingContext: input.meetingContext,
       },
     );
     const summary = validateLiveMeetingSummary(value);
@@ -83,7 +84,12 @@ export class GroqSummaryProvider implements SummaryProvider {
       this.options.finalModel,
       'final_meeting_summary',
       FINAL_SUMMARY_JSON_SCHEMA,
-      { expectedVersion, liveSummary: input.liveSummary, completedSentences: projectFinalSummarySentences(input.sentences) },
+      {
+        expectedVersion,
+        liveSummary: input.liveSummary,
+        completedSentences: projectFinalSummarySentences(input.sentences),
+        meetingContext: input.meetingContext,
+      },
     );
     const summary = validateFinalMeetingSummary(value, allowedIds);
     if (summary.version !== expectedVersion) throw new Error('最終要約versionが期待値と一致しません。');
@@ -105,7 +111,7 @@ export class GroqSummaryProvider implements SummaryProvider {
     model: string | undefined,
     schemaName: string,
     schema: object,
-    input: object,
+    input: Record<string, unknown> & { meetingContext?: FinalSummaryInput['meetingContext'] },
   ): Promise<unknown> {
     if (!this.options.apiKey) throw new SummaryProviderError('api_key_missing', 'Groq要約のAPIキーがサーバーに設定されていません。');
     if (model !== 'openai/gpt-oss-20b' && model !== 'openai/gpt-oss-120b') throw new SummaryProviderError('model_missing', '要約モデルがサーバーに設定されていません。');
@@ -130,7 +136,7 @@ export class GroqSummaryProvider implements SummaryProvider {
           body: JSON.stringify({
             model,
             messages: [
-              { role: 'system', content: summaryInstructions(purpose) },
+              { role: 'system', content: summaryInstructions(purpose, Boolean(input.meetingContext)) },
               { role: 'user', content: JSON.stringify(input) },
             ],
             temperature: 0,

@@ -1,3 +1,4 @@
+import type { MeetingContext } from '../../../shared/meetingContext.js';
 import type { AudioFrameMetadata, GroqWhisperModel, TranscriptWireSegment, WireLanguage } from '../../../shared/protocol.js';
 
 export interface SttTranscriptResult {
@@ -48,6 +49,7 @@ export class ServerProviderError extends Error {
 
 export interface SttSessionConfig {
   groqModel?: GroqWhisperModel;
+  meetingContext?: MeetingContext;
   sessionId: string;
   language: WireLanguage;
   mimeType: string;

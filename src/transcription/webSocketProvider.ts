@@ -83,6 +83,7 @@ export class WebSocketSpeechToTextProvider implements SpeechToTextProvider {
   private sessionId = '';
   private language: TranscriptionLanguage = 'ja-JP';
   private groqModel: StartTranscriptionOptions['groqModel'];
+  private meetingContext: StartTranscriptionOptions['meetingContext'];
   private audioFormat = 'application/octet-stream';
   private generation = 0;
   private transcriptSequence = 0;
@@ -165,6 +166,7 @@ export class WebSocketSpeechToTextProvider implements SpeechToTextProvider {
     this.language = options.language;
     this.audioFormat = options.audioFormat;
     this.groqModel = this.requestedProvider === 'groq-whisper' ? options.groqModel : undefined;
+    this.meetingContext = this.requestedProvider === 'soniox' ? options.meetingContext : undefined;
     this.transcriptSequence = 0;
     this.active = true;
     this.stopRequested = false;
@@ -315,7 +317,10 @@ export class WebSocketSpeechToTextProvider implements SpeechToTextProvider {
         });
         socket.send(JSON.stringify({ type: 'resume', ...common, lastAcknowledgedSequence: this.lastAcknowledgedSequence }));
       } else {
-        socket.send(JSON.stringify({ type: 'start', ...common }));
+        socket.send(JSON.stringify({
+          type: 'start', ...common,
+          ...(this.meetingContext ? { meetingContext: this.meetingContext } : {}),
+        }));
       }
     };
     socket.onmessage = (event) => {

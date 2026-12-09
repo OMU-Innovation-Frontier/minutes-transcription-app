@@ -1,3 +1,4 @@
+import type { MeetingContext } from '../../shared/meetingContext';
 import { serverHttpUrl } from '../serverLocation';
 import {
   validateFinalMeetingSummary,
@@ -38,12 +39,12 @@ export class SummaryHttpClient {
     return validateSummaryStatus(await this.get('/api/summary/status'));
   }
 
-  async update(meetingId: string, previousSummary: LiveMeetingSummary | null, newSentences: SummarySentence[], expectedProvider?: SummaryStatus['provider']): Promise<LiveMeetingSummary> {
-    return validateLiveMeetingSummary(await this.post('/api/summary/live', { meetingId, previousSummary, newSentences }, expectedProvider));
+  async update(meetingId: string, previousSummary: LiveMeetingSummary | null, newSentences: SummarySentence[], expectedProvider?: SummaryStatus['provider'], meetingContext?: MeetingContext): Promise<LiveMeetingSummary> {
+    return validateLiveMeetingSummary(await this.post('/api/summary/live', { meetingId, previousSummary, newSentences, meetingContext }, expectedProvider));
   }
 
-  async finalize(meetingId: string, liveSummary: LiveMeetingSummary | null, sentences: SummarySentence[], expectedProvider?: SummaryStatus['provider']): Promise<FinalMeetingSummary> {
-    return validateFinalMeetingSummary(await this.post('/api/summary/final', { meetingId, liveSummary, sentences }, expectedProvider));
+  async finalize(meetingId: string, liveSummary: LiveMeetingSummary | null, sentences: SummarySentence[], expectedProvider?: SummaryStatus['provider'], meetingContext?: MeetingContext): Promise<FinalMeetingSummary> {
+    return validateFinalMeetingSummary(await this.post('/api/summary/final', { meetingId, liveSummary, sentences, meetingContext }, expectedProvider));
   }
 
   usage(meetingId: string): Promise<MeetingUsageSummary> {
@@ -111,6 +112,7 @@ export class IncrementalSummaryCoordinator {
     private readonly allowExternalTransmission = false,
     private readonly automatic = true,
     private readonly expectedExternalProvider?: SummaryStatus['provider'],
+    private readonly meetingContext?: MeetingContext,
   ) {}
 
   async initialize(): Promise<void> {
@@ -166,7 +168,7 @@ export class IncrementalSummaryCoordinator {
       try {
         await this.initialize();
         if (!this.isCurrent(generation) || !this.statusValue.enabled) return;
-        const result = await this.client.update(this.meetingId, this.liveSummary, batch, this.statusValue.provider);
+        const result = await this.client.update(this.meetingId, this.liveSummary, batch, this.statusValue.provider, this.meetingContext);
         if (!this.isCurrent(generation)) return;
         if (result.version <= (this.liveSummary?.version ?? 0)) throw new Error('古い要約versionを拒否しました。');
         this.liveSummary = result;
@@ -196,7 +198,7 @@ export class IncrementalSummaryCoordinator {
     const finalSentences = toUniqueSummarySentences(sentences);
     const operation = (async (): Promise<SummaryFinalizationResult> => {
       try {
-        const result = await this.client.finalize(this.meetingId, liveSummary, finalSentences, this.statusValue.provider);
+        const result = await this.client.finalize(this.meetingId, liveSummary, finalSentences, this.statusValue.provider, this.meetingContext);
         if (!this.isCurrent(generation)) return { status: 'failed', reason: 'stale' };
         this.finalSummary = result;
         this.callbacks.onFinalSummary?.(result);

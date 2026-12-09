@@ -1,3 +1,4 @@
+import type { MeetingContext } from './meetingContext.js';
 import { isSpeakerLabel, isSpeakerName } from './sonix.js';
 
 export interface SummarySentence {
@@ -48,12 +49,14 @@ export interface FinalMeetingSummary {
 
 export interface IncrementalSummaryInput {
   meetingId: string;
+  meetingContext?: MeetingContext;
   previousSummary: LiveMeetingSummary | null;
   newSentences: SummarySentence[];
 }
 
 export interface FinalSummaryInput {
   meetingId: string;
+  meetingContext?: MeetingContext;
   liveSummary: LiveMeetingSummary | null;
   sentences: SummarySentence[];
 }
