@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { ACCOUNT_CALLBACK_PATH, accountProjectOrigin, isAccountPublishableKey } from '../../shared/accountOAuth';
 
 export interface AccountConnectionConfig {
   projectUrl: string;
@@ -8,14 +9,10 @@ export interface AccountConnectionConfig {
 
 /** Opt-in connection only. Creating a client does not migrate local meetings. */
 export function createAccountClient(config: AccountConnectionConfig): SupabaseClient {
-  const project = new URL(config.projectUrl);
+  const project = accountProjectOrigin(config.projectUrl);
   const origin = new URL(config.appOrigin);
-  if (project.protocol !== 'https:' || project.username || project.password
-    || !/^[a-z0-9-]+\.supabase\.co$/.test(project.hostname)
-    || project.port || project.search || project.hash || project.pathname !== '/') {
-    throw new Error('アカウント接続先の設定が不正です。');
-  }
-  if (!/^sb_publishable_[A-Za-z0-9_-]+$/.test(config.publishableKey)) {
+  if (!project) throw new Error('アカウント接続先の設定が不正です。');
+  if (!isAccountPublishableKey(config.publishableKey)) {
     throw new Error('公開用の接続キーを設定してください。');
   }
   if ((origin.protocol !== 'https:'
@@ -23,7 +20,7 @@ export function createAccountClient(config: AccountConnectionConfig): SupabaseCl
     || origin.username || origin.password || origin.pathname !== '/' || origin.search || origin.hash) {
     throw new Error('アプリの接続先の設定が不正です。');
   }
-  return createClient(project.origin, config.publishableKey, {
+  return createClient(project, config.publishableKey, {
     auth: {
       flowType: 'pkce',
       // The integration must explicitly handle the callback and its failure state.
@@ -35,7 +32,7 @@ export function createAccountClient(config: AccountConnectionConfig): SupabaseCl
 }
 
 export async function beginGoogleSignIn(client: SupabaseClient, config: AccountConnectionConfig): Promise<string> {
-  const callback = new URL('/', config.appOrigin);
+  const callback = new URL(ACCOUNT_CALLBACK_PATH, config.appOrigin);
   const { data, error } = await client.auth.signInWithOAuth({
     provider: 'google',
     options: { redirectTo: callback.href, skipBrowserRedirect: true },

@@ -15,6 +15,7 @@ import { SummaryService } from '../src/summary/summaryService';
 import { MockSummaryProvider } from '../src/summary/mockSummaryProvider';
 import { ApiUsageStore } from '../src/summary/usageStore';
 import type { SttProvider } from '../src/providers/types';
+import { ACCOUNT_CALLBACK_PATH, ACCOUNT_CALLBACK_SCRIPT, ACCOUNT_LOGIN_SCRIPT } from '../../shared/accountOAuth';
 import { encodeAudioFrame } from '../../shared/protocol';
 
 const servers: RunningTranscriptionServer[] = [];
@@ -23,6 +24,7 @@ const passphrase = 'synthetic-passphrase-for-tests-only';
 const publicOrigin = 'http://127.0.0.1:8787';
 const summaryBody = { meetingId: 'synthetic-meeting', liveSummary: null, sentences: [{ id: 's1', text: 'TODO: 合成データを確認', startTime: 0, endTime: 1 }] };
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await Promise.all(servers.splice(0).map(server => server.stop()));
   for (const folder of folders.splice(0)) {
     if (!resolve(folder).startsWith(resolve(tmpdir()) + sep)) throw new Error('Unsafe test directory');
@@ -34,6 +36,10 @@ async function start(overrides: Partial<AccessConfig> = {}, existingFolder?: str
   if (!existingFolder) folders.push(folder);
   const assets = join(folder, 'dist'); await mkdir(assets, { recursive: true });
   await writeFile(join(assets, 'index.html'), '<!doctype html><html lang="ja"><body>synthetic application</body></html>');
+  await mkdir(join(assets, 'assets'), { recursive: true });
+  for (const path of [ACCOUNT_CALLBACK_PATH, ACCOUNT_CALLBACK_SCRIPT, ACCOUNT_LOGIN_SCRIPT]) {
+    await writeFile(join(assets, path.slice(1)), 'synthetic account asset');
+  }
   await writeFile(join(assets, '.env'), 'synthetic-private-file');
   const accessConfig = { ...loadAccessConfig({ APP_ACCESS_ENABLED: 'true', APP_ALLOW_LOCAL_HTTP: 'true', APP_PUBLIC_ORIGIN: publicOrigin, APP_ACCESS_PASSPHRASE: passphrase, APP_QUOTA_FILE: join(folder, 'quota.json'), APP_STATIC_DIR: assets }), ...overrides };
   const summary = new SummaryService({ ...loadSummaryConfig({}), enabled: true }, new MockSummaryProvider(), new ApiUsageStore());
@@ -84,6 +90,65 @@ describe('limited-access server boundaries', () => {
     for (const path of ['/api/summary/live', '/api/summary/final', '/api/correction']) expect((await post(h.base, path, '')).status).toBe(401);
     expect(await rejectedSocket(h.ws)).toBe(401);
     expect(h.finalized).not.toHaveBeenCalled(); expect(h.corrected).not.toHaveBeenCalled(); expect(h.started).not.toHaveBeenCalled();
+  });
+  it('leaves the room gate inactive when access is disabled', async () => {
+    const h = await start({ enabled: false });
+    const root = await fetch(h.base + '/');
+    expect(root.status).toBe(404);
+    expect(await root.text()).not.toContain('サークルの合言葉');
+    expect(root.headers.get('set-cookie')).toBeNull();
+    expect((await fetch(h.base + '/auth/session')).status).toBe(404);
+    expect((await fetch(h.base + '/auth/login')).status).toBe(404);
+  });
+  it('shows Google on the entry page only when configured and keeps room access separate', async () => {
+    const project = 'https://synthetic-project.supabase.co';
+    vi.stubEnv('VITE_ACCOUNT_SUPABASE_URL', project);
+    vi.stubEnv('VITE_ACCOUNT_SUPABASE_PUBLISHABLE_KEY', '');
+    const disabled = await start();
+    expect((await fetch(disabled.base + ACCOUNT_CALLBACK_PATH)).status).toBe(401);
+    expect((await fetch(disabled.base + ACCOUNT_LOGIN_SCRIPT)).status).toBe(401);
+    const disabledPage = await fetch(disabled.base);
+    expect(disabledPage.headers.get('content-security-policy')).toContain("img-src 'self' data: blob:;");
+    expect(disabledPage.headers.get('content-security-policy')).toContain("connect-src 'self';");
+    expect(await disabledPage.text()).not.toContain('Googleでログイン');
+
+    vi.stubEnv('VITE_ACCOUNT_SUPABASE_PUBLISHABLE_KEY', 'sb_publishable_synthetic_example');
+    const enabled = await start();
+    for (const path of [ACCOUNT_CALLBACK_PATH, ACCOUNT_CALLBACK_SCRIPT, ACCOUNT_LOGIN_SCRIPT]) {
+      const response = await fetch(enabled.base + path);
+      expect(response.status).toBe(200);
+      expect(response.headers.get('referrer-policy')).toBe('no-referrer');
+      expect(response.headers.get('content-security-policy')).toContain(`connect-src 'self' ${project};`);
+    }
+    const entry = await fetch(enabled.base);
+    expect(entry.headers.get('content-security-policy')).toContain(
+      "img-src 'self' data: blob: https://lh3.googleusercontent.com https://lh4.googleusercontent.com;",
+    );
+    const html = await entry.text();
+    expect(html).toContain('Minutesへの入室');
+    expect(html).toContain('Googleでログイン');
+    expect(html).toContain('サークルの合言葉');
+    expect(html).toContain('action="/auth/login"');
+    expect(html).toContain(ACCOUNT_LOGIN_SCRIPT);
+    expect(entry.headers.get('set-cookie')).toBeNull();
+    const failedPassword = await login(enabled.base, 'synthetic-wrong-passphrase');
+    expect(failedPassword.status).toBe(401);
+    expect(await failedPassword.text()).toContain('Googleでログイン');
+    for (const path of ['/index.html', '/auth/session', '/api/summary/status']) {
+      expect((await fetch(enabled.base + path)).status).toBe(401);
+    }
+    const roomCookie = await cookie(enabled.base);
+    const session = await fetch(enabled.base + '/auth/session', { headers: { cookie: roomCookie } });
+    expect(await session.json()).toEqual({
+      expiresAt: expect.any(Number),
+      account: { origin: project, publishableKey: process.env.VITE_ACCOUNT_SUPABASE_PUBLISHABLE_KEY },
+    });
+    const returnToRoom = await fetch(enabled.base + '/auth/login', {
+      headers: { cookie: roomCookie }, redirect: 'manual',
+    });
+    expect(returnToRoom.status).toBe(303);
+    expect(returnToRoom.headers.get('location')).toBe('/');
+    expect(await rejectedSocket(enabled.ws)).toBe(401);
   });
   it('serves only allowed build files after login, and logout invalidates the session', async () => {
     const h = await start();

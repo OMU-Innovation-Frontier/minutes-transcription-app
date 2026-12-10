@@ -38,6 +38,8 @@ export function initializeGlossarySettings(
   function close(): void {
     if (dialog.hidden) return;
     dialog.hidden = true;
+    const openMenu = list.querySelector<HTMLDetailsElement>('.glossary-menu[open]');
+    if (openMenu) openMenu.open = false;
     resetEditor();
     lifecycle.onClose?.();
     browse.focus();
@@ -92,9 +94,14 @@ export function initializeGlossarySettings(
       const actions = document.createElement('details');
       actions.className = 'glossary-menu';
       const menu = document.createElement('summary');
-      menu.textContent = '…';
+      const icon = document.createElement('span');
+      icon.textContent = '…';
+      icon.setAttribute('aria-hidden', 'true');
+      menu.append(icon);
       menu.setAttribute('aria-label', entry.canonical + 'の操作');
-      actions.append(menu);
+      const panel = document.createElement('div');
+      panel.className = 'glossary-menu__panel';
+      actions.append(menu, panel);
       actions.addEventListener('toggle', () => {
         if (actions.open) {
           for (const other of list.querySelectorAll('details')) {
@@ -124,7 +131,7 @@ export function initializeGlossarySettings(
       remove.addEventListener('click', () => {
         persist(entries.filter(candidate => candidate !== entry));
       });
-      actions.append(edit, remove);
+      panel.append(edit, remove);
       item.className = 'glossary-row';
       item.append(text, actions);
       list.append(item);
@@ -193,7 +200,12 @@ export function initializeGlossarySettings(
   dialog.addEventListener('keydown', event => {
     if (event.key === 'Escape') {
       event.stopPropagation();
-      if (!editor.hidden) back.click();
+      const openMenu = list.querySelector<HTMLDetailsElement>('.glossary-menu[open]');
+      if (openMenu) {
+        event.preventDefault();
+        openMenu.open = false;
+        openMenu.querySelector('summary')?.focus();
+      } else if (!editor.hidden) back.click();
       else close();
     }
     if (event.key === 'Tab') {

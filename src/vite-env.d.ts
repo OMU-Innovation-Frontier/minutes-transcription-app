@@ -1,6 +1,8 @@
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {
+  readonly VITE_ACCOUNT_SUPABASE_URL?: string;
+  readonly VITE_ACCOUNT_SUPABASE_PUBLISHABLE_KEY?: string;
   readonly VITE_TRANSCRIPTION_PROVIDER?: 'browser' | 'mock' | 'websocket' | 'local-whisper' | 'groq-whisper';
   readonly VITE_TRANSCRIPTION_WEBSOCKET_URL?: string;
   readonly VITE_SERVER_HTTP_URL?: string;

@@ -1,10 +1,11 @@
+import { initializeAccountLogin } from './account/accountLogin';
 import { createMeetingRecord } from './history/meetingRecord';
 import { initializeGlossarySettings } from './meetingSetup/glossarySettings';
 import { loadMeetingDraft, saveMeetingDraft, removeMeetingDraft } from './history/meetingDraft';
 import './styles.css';
 import './ui/workspace.css';
 import { initializeWorkspacePresentation } from './ui/workspacePresentation';
-import { downloadMeetingFile } from './history/meetingExport';
+import { initializeMeetingMaterials } from './ui/meetingMaterials';
 import { initializeMeetingShareDialog } from './history/meetingShareDialog';
 import type { LiveMeetingSummary, MeetingUsageSummary, SpeakerNameSuggestion } from '../shared/summary';
 import { parseMeetingContext, type MeetingContext } from '../shared/meetingContext';
@@ -87,7 +88,10 @@ function requiredElement<T extends HTMLElement>(id: string): T {
   return element as T;
 }
 
+if (!import.meta.env.PROD) initializeAccountLogin();
+
 const elements = {
+  accountEntry: requiredElement<HTMLButtonElement>('account-entry'),
   accessLogoutForm: requiredElement<HTMLFormElement>('access-logout-form'),
   accessLogoutButton: requiredElement<HTMLButtonElement>('access-logout-button'),
   homeView: requiredElement<HTMLElement>('home-view'),
@@ -97,6 +101,15 @@ const elements = {
   historyToggle: requiredElement<HTMLButtonElement>('history-toggle'),
   newMeetingButton: requiredElement<HTMLButtonElement>('new-meeting-button'),
   workspaceStartButton: requiredElement<HTMLButtonElement>('workspace-start-button'),
+  workspaceStartLabel: requiredElement<HTMLElement>('workspace-start-label'),
+  sidebarModes: requiredElement<HTMLElement>('sidebar-modes'),
+  historyHeading: requiredElement<HTMLElement>('history-heading'),
+  historyModeToggle: requiredElement<HTMLButtonElement>('history-mode-toggle'),
+  historyModeLabel: requiredElement<HTMLElement>('history-mode-label'),
+  historyStaticTitle: requiredElement<HTMLElement>('history-static-title'),
+  recordingNoteMode: requiredElement<HTMLButtonElement>('recording-note-mode'),
+  meetingRoomMode: requiredElement<HTMLButtonElement>('meeting-room-mode'),
+  meetingMaterials: requiredElement<HTMLElement>('meeting-materials'),
   sidebar: requiredElement<HTMLElement>('workspace-sidebar'),
   sidebarCollapseButton: requiredElement<HTMLButtonElement>('sidebar-collapse-button'),
   sidebarOpenButton: requiredElement<HTMLButtonElement>('sidebar-open-button'),
@@ -260,7 +273,7 @@ let currentMeetingPersisted = false;
 let pageUnloading = false;
 let handledDeleteState: MeetingHistoryDeleteState | null = null;
 let homeDeleteTarget: { meetingId: string; button: HTMLButtonElement } | null = null;
-let historyExportInProgress = false;
+let meetingRoomMode = false;
 let renameMeetingId: string | null = null;
 let renameInProgress = false;
 let meetingSetupDraft = {
@@ -353,6 +366,35 @@ const capture = new AudioCapture(transcriptionSink, {
   onLevel: renderLevel,
   onError: handleCaptureError,
   onSinkError: (error) => renderBufferWarning(getErrorMessage(error)),
+});
+
+initializeMeetingMaterials(elements.meetingMaterials);
+elements.historyModeToggle.addEventListener('click', () => setModeMenuOpen(elements.sidebarModes.hidden));
+for (const button of [elements.recordingNoteMode, elements.meetingRoomMode]) {
+  button.addEventListener('click', () => {
+    meetingRoomMode = button === elements.meetingRoomMode;
+    setModeMenuOpen(false);
+    renderHomeState();
+    if (window.matchMedia?.('(max-width: 760px)').matches) setSidebarCollapsed(true);
+    else elements.historyModeToggle.focus();
+  });
+}
+
+for (const panel of document.querySelectorAll<HTMLElement>('.settings-panel__sheet, #setup-glossary-list')) {
+  let hideScrollbar: number | undefined;
+  panel.addEventListener('scroll', () => {
+    panel.classList.add('is-scrolling');
+    window.clearTimeout(hideScrollbar);
+    hideScrollbar = window.setTimeout(() => panel.classList.remove('is-scrolling'), 450);
+  }, { passive: true });
+}
+
+document.addEventListener('click', event => {
+  if (!(event.target instanceof Node)) return;
+  if (!elements.historyHeading.contains(event.target)) setModeMenuOpen(false);
+  for (const menu of document.querySelectorAll<HTMLDetailsElement>('.history-entry__actions[open], .glossary-menu[open]')) {
+    if (!menu.contains(event.target)) menu.open = false;
+  }
 });
 
 elements.newMeetingButton.addEventListener('click', beginMeeting);
@@ -474,18 +516,20 @@ window.addEventListener('pagehide', () => {
 function beginMeeting(): void {
   if (pageUnloading || sessionTransition || finalSummaryController.retryInProgress || (appState.meetingStarted && !appState.meetingEnded)) return;
   let context: MeetingContext | undefined;
-  try {
-    context = parseMeetingContext({
-      agenda: elements.meetingContextAgenda.value.trim(),
-      terms: elements.meetingContextTerms.value.split('\n').map((term) => term.trim()).filter(Boolean),
-    });
-  } catch {
-    if (appState.view !== 'home') returnHomeFromDetail();
-    elements.meetingContextFields.open = true;
-    elements.meetingContextError.textContent = '議題は120文字まで、略語・人名は1行に1件、各40文字で合計10件まで入力できます。';
-    elements.meetingContextError.hidden = false;
-    elements.meetingContextError.focus();
-    return;
+  if (meetingRoomMode) {
+    try {
+      context = parseMeetingContext({
+        agenda: elements.meetingContextAgenda.value.trim(),
+        terms: elements.meetingContextTerms.value.split('\n').map((term) => term.trim()).filter(Boolean),
+      });
+    } catch {
+      if (appState.view !== 'home') returnHomeFromDetail();
+      elements.meetingContextFields.open = true;
+      elements.meetingContextError.textContent = '議題は120文字まで、略語・人名は1行に1件、各40文字で合計10件まで入力できます。';
+      elements.meetingContextError.hidden = false;
+      elements.meetingContextError.focus();
+      return;
+    }
   }
   const requirements = correctionExternalProcessingRequirements();
   const settings = createMeetingSettingsSnapshot({
@@ -497,10 +541,12 @@ function beginMeeting(): void {
   clearPersistedMeetingDetail();
   resetMeetingData();
   meetingContext = context;
-  elements.meetingContextAgenda.value = '';
-  elements.meetingContextTerms.value = '';
-  elements.meetingContextError.hidden = true;
-  elements.meetingContextFields.open = false;
+  if (meetingRoomMode) {
+    elements.meetingContextAgenda.value = '';
+    elements.meetingContextTerms.value = '';
+    elements.meetingContextError.hidden = true;
+    elements.meetingContextFields.open = false;
+  }
   setSummaryExpanded(false);
   meetingSettingsSnapshot = settings;
   meetingCorrectionRequested = elements.setupCorrectionToggle.checked;
@@ -968,7 +1014,9 @@ function renderConnectionNote(): void {
 }
 
 function renderControls(): void {
-  elements.accessLogoutButton.disabled = appState.meetingStarted && !appState.meetingEnded;
+  const meetingInProgress = appState.meetingStarted && !appState.meetingEnded;
+  elements.accessLogoutButton.disabled = meetingInProgress;
+  elements.accountEntry.disabled = meetingInProgress;
   renderManualSummaryControls();
   const active = captureState !== 'idle';
   elements.startButton.disabled = sessionTransition || appState.meetingEnded
@@ -1305,12 +1353,23 @@ function renderHomeState(): void {
   elements.resumeMeetingButton.setAttribute('aria-pressed', String(appState.view === 'meeting'));
   elements.homeActiveMeeting.hidden = !active;
   elements.newMeetingButton.hidden = active;
-  elements.meetingContextFields.hidden = active;
-  elements.homeTitle.textContent = active ? '会議を続ける' : '新しい議事録';
+  elements.meetingContextFields.hidden = active || !meetingRoomMode;
+  const onHome = appState.view === 'home';
+  elements.historyModeToggle.hidden = !onHome;
+  elements.historyStaticTitle.hidden = onHome;
+  elements.historyModeLabel.textContent = meetingRoomMode ? '会議ルーム' : '録音ノート';
+  if (!onHome) setModeMenuOpen(false);
+  elements.recordingNoteMode.setAttribute('aria-pressed', String(!meetingRoomMode));
+  elements.meetingRoomMode.setAttribute('aria-pressed', String(meetingRoomMode));
+  elements.meetingMaterials.hidden = active || !meetingRoomMode;
+  elements.homeTitle.textContent = active ? '会議を続ける' : meetingRoomMode ? '会議ルーム' : '録音ノート';
   elements.homeSettingsButton.hidden = appState.view === 'meeting';
-  const startLabel = active ? '進行中の会議へ戻る' : '新規会議';
+  const newSessionLabel = meetingRoomMode ? '新規会議' : '録音を始める';
+  const startLabel = active ? '進行中の会議へ戻る' : newSessionLabel;
+  elements.newMeetingButton.setAttribute('aria-label', newSessionLabel);
   elements.workspaceStartButton.setAttribute('aria-label', startLabel);
   elements.workspaceStartButton.title = startLabel;
+  elements.workspaceStartLabel.textContent = startLabel;
   renderMeetingHistoryList({
     list: elements.meetingHistoryList,
     empty: elements.homeHistoryEmpty,
@@ -1321,37 +1380,9 @@ function renderHomeState(): void {
   }, meetingHistoryListController.state, currentPageMeetingHistory(), (value) => formatMeetingDate(Date.parse(value)), openPersistedMeetingDetail, {
     onDelete: openHomeDeleteMeetingHistoryDialog,
     onRename: openRenameMeetingHistory,
-    onPdf: (meetingId) => void exportMeetingPdfFromHome(meetingId),
-    onShare: (meetingId) => {
-      const record = meetingHistoryListController.state.records.find((item) => item.meetingId === meetingId);
-      if (record) meetingShareDialog.open(record);
-      else showHistoryNotification('会議履歴が見つかりません。履歴を再読み込みしてください。', true);
-    },
     disabled: (meetingId) => meetingHistoryDeleteController.state.status === 'deleting'
-      || historyExportInProgress
       || (meetingId === currentMeetingId && (sessionTransition || finalSummaryController.retryInProgress)),
   }, elements.meetingSearchInput.value);
-}
-
-async function exportMeetingPdfFromHome(meetingId: string): Promise<void> {
-  if (historyExportInProgress || meetingHistoryDeleteController.state.status === 'deleting') return;
-  const record = meetingHistoryListController.state.records.find((item) => item.meetingId === meetingId);
-  if (!record) { showHistoryNotification('会議履歴が見つかりません。履歴を再読み込みしてください。', true); return; }
-  historyExportInProgress = true;
-  renderHomeState();
-  try {
-    showHistoryNotification('PDFを作成しています。', false);
-    const { createMeetingPdfFile } = await import('./history/meetingPdf');
-    const file = await createMeetingPdfFile(record);
-    if (pageUnloading) return;
-    downloadMeetingFile(file, file.name);
-    showHistoryNotification('PDFのダウンロードを開始しました。', false);
-  } catch {
-    if (!pageUnloading) showHistoryNotification('PDFを作成できませんでした。時間をおいてもう一度お試しください。', true);
-  } finally {
-    historyExportInProgress = false;
-    if (!pageUnloading) { renderHomeState(); elements.historyTitle.focus(); }
-  }
 }
 
 function openRenameMeetingHistory(meetingId: string, title: string): void {
@@ -1620,6 +1651,18 @@ function handleGlobalKeydown(event: KeyboardEvent): void {
     confirmButton: elements.confirmDeleteMeetingHistoryButton,
   }, meetingHistoryDeleteController.state, event, cancelDeleteMeetingHistory)) return;
   if (event.key !== 'Escape') return;
+  if (!elements.sidebarModes.hidden) {
+    event.preventDefault();
+    setModeMenuOpen(false);
+    elements.historyModeToggle.focus();
+    return;
+  }
+  const openHistoryMenu = elements.meetingHistoryList.querySelector<HTMLDetailsElement>('.history-entry__actions[open]');
+  if (openHistoryMenu) {
+    openHistoryMenu.open = false;
+    openHistoryMenu.querySelector('summary')?.focus();
+    return;
+  }
   if (renameMeetingId) closeRenameMeetingHistory();
   else if (!elements.endMeetingDialog.hidden) closeEndMeetingDialog();
   else if (!elements.settingsPanel.hidden) closeSettings();
@@ -1636,7 +1679,13 @@ function isCurrentMeetingPersisted(): boolean {
   ));
 }
 
+function setModeMenuOpen(open: boolean): void {
+  elements.sidebarModes.hidden = !open;
+  elements.historyModeToggle.setAttribute('aria-expanded', String(open));
+}
+
 function setSidebarCollapsed(collapsed: boolean): void {
+  setModeMenuOpen(false);
   elements.workspace.dataset.sidebarCollapsed = String(collapsed);
   elements.sidebar.hidden = collapsed;
   elements.sidebarOpenButton.hidden = !collapsed;
@@ -1929,8 +1978,17 @@ if (import.meta.env.PROD) {
     const state: unknown = await response.json();
     if (!state || typeof state !== 'object' || !('expiresAt' in state) || typeof state.expiresAt !== 'number' || pageUnloading) return;
     elements.accessLogoutForm.hidden = false;
+    elements.accountEntry.hidden = false;
     renderControls();
-  }).catch(() => undefined);
+    const account = 'account' in state ? state.account : undefined;
+    if (account && typeof account === 'object' && 'origin' in account && typeof account.origin === 'string'
+      && 'publishableKey' in account && typeof account.publishableKey === 'string') {
+      return { origin: account.origin, publishableKey: account.publishableKey };
+    }
+    return undefined;
+  }).catch(() => undefined).then(account => {
+    if (!pageUnloading) initializeAccountLogin(account);
+  });
 }
 elements.accessLogoutForm.addEventListener('submit', event => {
   if (appState.meetingStarted && !appState.meetingEnded) event.preventDefault();
