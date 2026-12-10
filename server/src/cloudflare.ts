@@ -13,11 +13,20 @@ import { SONIOX_ENDPOINT, SonioxProvider, type ConnectSoniox } from './providers
 import { sonioxError, sonioxStatusError } from './providers/soniox/sonioxTranscript.js';
 import { createSonixProviderFactory } from './providers/sonix/sonixProvider.js';
 
+import { meetingShare, SHARE_PREFIX, type MeetingShare, type ShareManifest, type ShareStorage } from './sharing/meetingShare.js';
+import { verifyGoogleShareIdentity } from './sharing/googleIdentity.js';
+
 interface Fetcher { fetch(request: Request): Promise<Response> }
 interface Env {
   ASSETS: Fetcher;
   MINUTES: { getByName(name: string): Fetcher };
   APP_PUBLIC_ORIGIN?: string;
+  MEETING_SHARES?: { getByName(name: string): ShareStorage & {
+    reserveCreate(now: number): Promise<boolean>;
+  } };
+  APP_MEETING_SHARE_ENABLED?: string;
+  VITE_ACCOUNT_SUPABASE_URL?: string;
+  VITE_ACCOUNT_SUPABASE_PUBLISHABLE_KEY?: string;
 }
 interface WorkerSocket extends WebSocket { accept(): void }
 declare const WebSocketPair: new () => { 0: WorkerSocket; 1: WorkerSocket };
@@ -43,6 +52,26 @@ export class MinutesDurableObject extends DurableObject<Env> {
     try {
       const { config, access, connect } = this.application ??= this.createApplication();
       if (!access) return unavailable();
+      if (new URL(request.url).pathname === SHARE_PREFIX) {
+        const namespace = this.env.MEETING_SHARES;
+        if (this.env.APP_MEETING_SHARE_ENABLED !== 'true' || !namespace) {
+          return new Response(null, { status: 404, headers: { 'cache-control': 'no-store' } });
+        }
+        if (request.method === 'HEAD') {
+          const admitted = access.authenticate({ headers: { cookie: request.headers.get('cookie') ?? undefined } });
+          return new Response(null, { status: admitted ? 204 : 401, headers: { 'cache-control': 'no-store' } });
+        }
+        return await meetingShare(request, {
+          origin: access.config.origin,
+          locate: (digest) => namespace.getByName('share:' + digest),
+          reserveCreate: (owner, now) => namespace.getByName('quota:' + owner).reserveCreate(now),
+          verify: async (incoming) => {
+            if (!access.authenticate({ headers: { cookie: incoming.headers.get('cookie') ?? undefined } })) return null;
+            return verifyGoogleShareIdentity(incoming, this.env.VITE_ACCOUNT_SUPABASE_URL ?? '',
+              this.env.VITE_ACCOUNT_SUPABASE_PUBLISHABLE_KEY ?? '');
+          },
+        });
+      }
       if (new URL(request.url).pathname !== config.websocketPath) return await handleAsNodeRequest(NODE_HTTP_PORT, request);
       if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') return new Response(null, { status: 426 });
       if (request.headers.get('origin') !== access.config.origin) return new Response(null, { status: 403 });
@@ -122,6 +151,96 @@ export class MinutesDurableObject extends DurableObject<Env> {
     const server = createServer(application.handleHttp);
     server.listen(NODE_HTTP_PORT);
     return application;
+  }
+}
+
+type StoredShare = Omit<MeetingShare, 'materials'> & {
+  materials: (Exclude<MeetingShare['materials'][number], { kind: 'file' }>
+    | (Omit<Extract<MeetingShare['materials'][number], { kind: 'file' }>, 'base64'> & { chunks: number }))[];
+};
+
+export class MeetingShareDurableObject extends DurableObject<Env> implements ShareStorage {
+  async create(value: MeetingShare): Promise<boolean> {
+    return this.ctx.storage.transaction(async (transaction) => {
+      if (await transaction.get('share')) return false;
+      const materials: StoredShare['materials'] = [];
+      for (const [index, material] of value.materials.entries()) {
+        if (material.kind === 'link') { materials.push(material); continue; }
+        const { base64, ...metadata } = material;
+        const chunkSize = 512 * 1024;
+        const chunks = Math.ceil(base64.length / chunkSize);
+        for (let chunk = 0; chunk < chunks; chunk++) {
+          await transaction.put(`file:${index}:${chunk}`, base64.slice(chunk * chunkSize, (chunk + 1) * chunkSize));
+        }
+        materials.push({ ...metadata, chunks });
+      }
+      await transaction.put('share', { ...value, materials });
+      await transaction.setAlarm(value.expiresAt);
+      return true;
+    });
+  }
+
+  async get(): Promise<ShareManifest | undefined> {
+    const value = await this.ctx.storage.get<StoredShare>('share');
+    if (!value || value.expiresAt <= Date.now()) return undefined;
+    return {
+      ...value,
+      materials: value.materials.map((item) => {
+        if (item.kind === 'link') return item;
+        return { kind: item.kind, name: item.name, mediaType: item.mediaType };
+      }),
+    };
+  }
+
+  async download(index: number): Promise<string | undefined> {
+    return this.ctx.storage.transaction(async (transaction) => {
+      const value = await transaction.get<StoredShare>('share');
+      const material = value?.materials[index];
+      if (!value || value.expiresAt <= Date.now() || material?.kind !== 'file') return undefined;
+      const parts = await transaction.list<string>({ prefix: `file:${index}:` });
+      const data: string[] = [];
+      for (let chunk = 0; chunk < material.chunks; chunk++) {
+        const part = parts.get(`file:${index}:${chunk}`);
+        if (!part) throw new Error('Missing share data');
+        data.push(part);
+      }
+      return data.join('');
+    });
+  }
+
+  async publish(owner: string, summary: string, now: number): Promise<boolean> {
+    return this.ctx.storage.transaction(async (transaction) => {
+      const value = await transaction.get<StoredShare>('share');
+      if (!value || value.owner !== owner || value.expiresAt <= now) return false;
+      await transaction.put('share', { ...value, summary });
+      return true;
+    });
+  }
+
+  async revoke(owner: string, now: number): Promise<boolean> {
+    const value = await this.ctx.storage.get<StoredShare>('share');
+    if (!value || value.owner !== owner || value.expiresAt <= now) return false;
+    await this.ctx.storage.deleteAll();
+    return true;
+  }
+
+  async reserveCreate(now: number): Promise<boolean> {
+    return this.ctx.storage.transaction(async (transaction) => {
+      const endsAt = (Math.floor(now / 86_400_000) + 1) * 86_400_000;
+      const budget = await transaction.get<{ endsAt: number; count: number }>('budget');
+      const count = budget?.endsAt === endsAt ? budget.count : 0;
+      if (count >= 5) return false;
+      await transaction.put('budget', { endsAt, count: count + 1 });
+      await transaction.setAlarm(endsAt);
+      return true;
+    });
+  }
+
+  async alarm(): Promise<void> {
+    const expiry = (await this.ctx.storage.get<StoredShare>('share'))?.expiresAt
+      ?? (await this.ctx.storage.get<{ endsAt: number }>('budget'))?.endsAt;
+    if (expiry && expiry > Date.now()) { await this.ctx.storage.setAlarm(expiry); return; }
+    await this.ctx.storage.deleteAll();
   }
 }
 

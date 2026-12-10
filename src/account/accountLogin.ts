@@ -1,4 +1,5 @@
 import { googleProfileImage } from '../../shared/accountOAuth';
+import { keepMeetingInvitation } from './meetingInvitation';
 import { beginGoogleSignIn, createAccountClient } from './accountClient';
 
 function updateProfileImage(button: HTMLButtonElement, metadata?: Record<string, unknown>): void {
@@ -32,8 +33,9 @@ function takeCallback() {
   return { code, error };
 }
 
-export function initializeAccountLogin(runtimeAccount?: { origin: string; publishableKey: string }): void {
+export function initializeAccountLogin(runtimeAccount?: { origin: string; publishableKey: string }): { getAccessToken: () => Promise<string | undefined> } | undefined {
   const accessPage = document.querySelector<HTMLElement>('#access-google');
+  if (accessPage) keepMeetingInvitation();
   const callback = takeCallback();
   const projectUrl = accessPage?.dataset.projectUrl ?? runtimeAccount?.origin ?? import.meta.env.VITE_ACCOUNT_SUPABASE_URL?.trim() ?? '';
   const publishableKey = accessPage?.dataset.publishableKey ?? runtimeAccount?.publishableKey ?? import.meta.env.VITE_ACCOUNT_SUPABASE_PUBLISHABLE_KEY?.trim() ?? '';
@@ -143,7 +145,7 @@ export function initializeAccountLogin(runtimeAccount?: { origin: string; publis
 
   render();
   if (callback) open();
-  void (async () => {
+  const ready = (async () => {
     try {
       if (callback?.code && !callback.error) {
         const { data, error } = await client.auth.exchangeCodeForSession(callback.code);
@@ -170,6 +172,12 @@ export function initializeAccountLogin(runtimeAccount?: { origin: string; publis
       }
     }
   })();
+  return { async getAccessToken() {
+    await ready;
+    if (disposed) return undefined;
+    const { data, error } = await client.auth.getSession();
+    return error ? undefined : data.session?.access_token;
+  } };
 }
 
 if (document.getElementById('access-google')) initializeAccountLogin();

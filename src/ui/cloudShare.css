@@ -1,0 +1,31 @@
+/* Hallmark: the sharing dialog reuses Minutes typography, colors, and familiar controls. */
+/* One task per state: send a link, read the meeting, or manage access. */
+:root { --share-overlay: rgb(23 32 51 / 48%); }
+
+.cloud-share {
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  max-block-size: calc(100dvh - 2rem);
+  inline-size: min(29rem, calc(100% - 2rem));
+  padding: clamp(1rem, 4vw, 1.75rem);
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+
+.cloud-share::backdrop { background: var(--share-overlay); }
+.cloud-share h2, .cloud-share h3, .cloud-share p { margin: 0; }
+.cloud-share h2 { text-wrap: balance; }
+.cloud-share h3 { font-size: 1rem; }
+.cloud-share form[hidden], .cloud-share section[hidden] { display: none; }
+.cloud-share .field { display: grid; text-align: start; gap: .375rem; min-inline-size: 0; }
+.cloud-share .field input, .cloud-share .field textarea { inline-size: 100%; box-sizing: border-box; }
+.cloud-share :is(button, summary, input) { min-block-size: 44px; }
+.cloud-share summary { cursor: pointer; align-content: center; }
+.cloud-share button:active:not(:disabled) { translate: 0 1px; }
+.cloud-share :focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.cloud-share-form, .cloud-share-view { display: grid; gap: .75rem; }
+.cloud-share-form ul, .cloud-share-view ul { margin: 0; padding-inline-start: 1.15rem; }
+.cloud-share #cloud-share-summary { white-space: pre-wrap; }
+.cloud-share #cloud-share-status:not(:empty) { margin-block: .75rem; }
+.cloud-share-open { margin-block-start: .75rem; }
+.cloud-share-qr { max-inline-size: 100%; inline-size: min(100%, 15rem); block-size: auto; image-rendering: pixelated; justify-self: center; }

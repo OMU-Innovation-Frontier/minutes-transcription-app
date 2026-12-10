@@ -1,6 +1,6 @@
-type MeetingMaterial = { file: File } | { url: string };
+export type MeetingMaterial = { file: File } | { url: string };
 
-export function initializeMeetingMaterials(section: HTMLElement): void {
+export function initializeMeetingMaterials(section: HTMLElement): () => readonly MeetingMaterial[] {
   const dropZone = section.querySelector<HTMLElement>('#meeting-file-drop')!;
   const picker = section.querySelector<HTMLButtonElement>('#meeting-file-picker')!;
   const files = section.querySelector<HTMLInputElement>('#meeting-files')!;
@@ -77,4 +77,5 @@ export function initializeMeetingMaterials(section: HTMLElement): void {
     status.textContent = 'URLを追加しました。';
     url.focus();
   });
+  return () => materials.slice();
 }

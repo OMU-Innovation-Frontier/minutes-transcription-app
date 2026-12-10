@@ -5,6 +5,7 @@ import { loadMeetingDraft, saveMeetingDraft, removeMeetingDraft } from './histor
 import './styles.css';
 import './ui/workspace.css';
 import { initializeWorkspacePresentation } from './ui/workspacePresentation';
+import { initializeCloudShare } from './ui/cloudShare';
 import { initializeMeetingMaterials } from './ui/meetingMaterials';
 import { initializeMeetingShareDialog } from './history/meetingShareDialog';
 import type { LiveMeetingSummary, MeetingUsageSummary, SpeakerNameSuggestion } from '../shared/summary';
@@ -368,7 +369,7 @@ const capture = new AudioCapture(transcriptionSink, {
   onSinkError: (error) => renderBufferWarning(getErrorMessage(error)),
 });
 
-initializeMeetingMaterials(elements.meetingMaterials);
+const sharedMeetingMaterials = initializeMeetingMaterials(elements.meetingMaterials);
 elements.historyModeToggle.addEventListener('click', () => setModeMenuOpen(elements.sidebarModes.hidden));
 for (const button of [elements.recordingNoteMode, elements.meetingRoomMode]) {
   button.addEventListener('click', () => {
@@ -1987,7 +1988,9 @@ if (import.meta.env.PROD) {
     }
     return undefined;
   }).catch(() => undefined).then(account => {
-    if (!pageUnloading) initializeAccountLogin(account);
+    if (pageUnloading) return;
+    const accountSession = initializeAccountLogin(account);
+    if (accountSession) void initializeCloudShare(sharedMeetingMaterials, accountSession.getAccessToken).catch(() => undefined);
   });
 }
 elements.accessLogoutForm.addEventListener('submit', event => {
