@@ -56,17 +56,6 @@
           <section id="home-view" class="app-view home-view" aria-labelledby="home-title">
             <div class="home-hero">
               <h1 id="home-title">録音ノート</h1>
-              <details id="meeting-context-fields" class="meeting-context" hidden>
-                <summary>会議コンテキスト（任意）</summary>
-                <div class="meeting-context__fields">
-                  <p id="meeting-context-disclosure">Soniox を選択すると入力内容が文字起こしのために Soniox に送信されます。外部要約を使うと、利用中の要約サービス（Groq または OpenAI）にも送信されます。</p>
-                  <label for="meeting-context-agenda">議題（120文字まで）</label>
-                  <input id="meeting-context-agenda" type="text" maxlength="120" autocomplete="off" aria-describedby="meeting-context-disclosure" />
-                  <label for="meeting-context-terms">略語・人名（1行に1件、各40文字、合計10件まで）</label>
-                  <textarea id="meeting-context-terms" rows="3" maxlength="500" autocomplete="off" aria-describedby="meeting-context-disclosure"></textarea>
-                  <p id="meeting-context-error" class="inline-alert" role="alert" tabindex="-1" hidden></p>
-                </div>
-              </details>
               <button id="workspace-start-button" class="workspace-icon workspace-start" type="button" aria-label="録音を始める" title="録音を始める"><svg class="" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 12 7-12 7Z"/></svg><span id="workspace-start-label">録音を始める</span></button>
               <section id="meeting-materials" class="meeting-materials" aria-labelledby="meeting-materials-title" hidden>
                 <h2 id="meeting-materials-title">会議資料 <span>（任意）</span></h2>
@@ -86,6 +75,11 @@
                 <p id="meeting-material-status" role="status"></p>
                 <ul id="meeting-material-list" aria-label="追加した資料" hidden></ul>
                 <div id="meeting-material-reference" hidden>
+                  <label class="meeting-material-opt-in">
+                    <input id="meeting-material-use-terms" type="checkbox" aria-describedby="meeting-material-terms-hint" disabled />
+                    <span>PDFから用語を拾って文字起こしに使う</span>
+                  </label>
+                  <p id="meeting-material-terms-hint">Soniox 選択時だけ、辞書を優先して短い用語候補を最大10件送ります。文字付きPDFに対応します。画像だけのPDF、Word、URLは対象外です。</p>
                   <label class="meeting-material-opt-in">
                     <input id="meeting-material-use-text" type="checkbox" aria-describedby="meeting-material-reference-hint" disabled />
                     <span>PDFの文字を最終要約の用語確認に使う</span>

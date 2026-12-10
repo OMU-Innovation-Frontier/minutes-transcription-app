@@ -7,22 +7,27 @@ function setup(read = vi.fn().mockResolvedValue({ text: '架空の議題「製�
   const section = doc.querySelector<HTMLElement>('#meeting-materials')!;
   const input = section.querySelector<HTMLInputElement>('#meeting-files')!;
   const optIn = section.querySelector<HTMLInputElement>('#meeting-material-use-text')!;
+  const useTerms = section.querySelector<HTMLInputElement>('#meeting-material-use-terms')!;
   const state = initializeMeetingMaterials(section, read);
   const add = (name: string) => {
     Object.defineProperty(input, 'files', { configurable: true, value: [new File(['abc'], name)] });
     input.dispatchEvent(new Event('change'));
   };
-  return { optIn, section, state, add, read };
+  return { optIn, useTerms, section, state, add, read };
 }
 
 describe('meeting material consent', () => {
   it('requires explicit opt-in and clears excerpts without changing the existing sharing list', async () => {
-    const { optIn, section, state, add } = setup();
+    const { optIn, useTerms, section, state, add } = setup();
     add('private-filename.pdf');
     expect(optIn.disabled).toBe(true);
     await vi.waitFor(() => expect(optIn.disabled).toBe(false));
     expect(optIn.checked).toBe(false);
+    expect(state.recognitionTexts()).toEqual([]);
+    useTerms.checked = true;
+    expect(state.recognitionTexts()).toEqual(['架空の議題「製品A」']);
     expect(state.consume()).toBeUndefined();
+    expect(state.recognitionTexts()).toEqual([]);
     add('private-filename.pdf');
     await vi.waitFor(() => expect(optIn.disabled).toBe(false));
     optIn.checked = true;
@@ -48,8 +53,10 @@ describe('meeting material consent', () => {
   it('cancels a pending PDF when the meeting starts and ignores its late text', async () => {
     let finish!: (v: { text: string; partial: boolean }) => void;
     const read = vi.fn(() => new Promise<{ text: string; partial: boolean }>(resolve => { finish = resolve; }));
-    const { optIn, state, add } = setup(read);
+    const { optIn, useTerms, state, add } = setup(read);
     add('pending.pdf');
+    expect(useTerms.disabled).toBe(true);
+    expect(state.recognitionTexts()).toEqual([]);
     expect(state.consume()).toBeUndefined();
     finish({ text: 'Do not reuse this text', partial: false });
     await Promise.resolve();

@@ -45,24 +45,6 @@ body { overflow: hidden; }
 .home-hero { position: static; width: min(32rem, 100%); margin-block: auto; padding: 0; }
 .home-hero h1 { font-size: clamp(1.75rem, 3vw, 2.4rem); font-weight: 650; letter-spacing: -0.04em; }
 .home-hero > p { margin: 0.85rem 0 0; font-size: 0.95rem; }
-.meeting-context { margin: 1.25rem auto; max-width: 28rem; }
-.meeting-context__fields { text-align: start; }
-.meeting-context > summary { cursor: pointer; font-weight: 600; }
-.meeting-context__fields { display: grid; gap: 0.4rem; margin-top: 0.7rem; }
-.meeting-context__fields p { margin: 0; font-size: 0.85rem; }
-#meeting-context-disclosure { color: var(--muted); margin-bottom: 0.4rem; }
-.meeting-context__fields label { font-size: 0.9rem; }
-.meeting-context__fields :is(input, textarea) {
-  min-width: 0;
-  width: 100%;
-  padding: 0.5rem;
-  border: 1px solid var(--muted);
-  border-radius: 0.65rem;
-  background: var(--surface);
-  color: var(--ink);
-  font: inherit;
-}
-.meeting-context__fields textarea { resize: vertical; }
 .workspace-icon, .icon-action {
   display: inline-grid; position: relative; width: 2.75rem; height: 2.75rem;
   min-width: 2.75rem; min-height: 2.75rem; margin: 0; padding: 0;
@@ -80,7 +62,7 @@ body { overflow: hidden; }
 .history-entry__menu .icon-action { display: grid; width: 2.75rem; padding: 0; }
 #new-meeting-button { inset: auto auto 1rem 50%; width: 3.25rem; height: 3.25rem; border-radius: 50%; transform: translateX(-50%); color: #fff; background: var(--accent); box-shadow: 0 12px 28px rgb(37 99 235 / 24%); }
 #workspace-start-button { display: inline-flex; gap: 0.5rem; width: auto; height: auto; min-height: 3rem; padding: 0.65rem 1.15rem; border-radius: 0.75rem; color: var(--surface); background: var(--accent); font-weight: 650; }
-.meeting-context[hidden] + #workspace-start-button { margin-block-start: 1.25rem; }
+#workspace-start-button { margin-block-start: 1.25rem; }
 #workspace-start-button:hover, #new-meeting-button:hover { color: #fff; background: var(--accent-hover); }
 #workspace-start-button svg, #start-button .record-start-icon, #start-button .record-stop-icon { fill: currentColor; stroke: none; }
 #sidebar-open-button { top: 1rem; left: 1rem; z-index: 35; background: var(--surface); box-shadow: 0 8px 22px rgb(23 32 51 / 10%); }

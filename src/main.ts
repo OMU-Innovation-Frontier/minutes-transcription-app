@@ -10,7 +10,8 @@ import { initializeCloudShare } from './ui/cloudShare';
 import { initializeMeetingMaterials } from './ui/meetingMaterials';
 import { initializeMeetingShareDialog } from './history/meetingShareDialog';
 import type { LiveMeetingSummary, MeetingUsageSummary, SpeakerNameSuggestion } from '../shared/summary';
-import { parseMeetingContext, type MeetingContext } from '../shared/meetingContext';
+import type { MeetingContext } from '../shared/meetingContext';
+import { materialRecognitionTerms } from './meetingSetup/materialRecognitionTerms';
 import type { CorrectionServiceStatus } from '../shared/correction';
 import { AudioCapture } from './audio/audioCapture';
 import type { AudioChunkSink, CaptureState, MicrophoneError } from './audio/types';
@@ -116,10 +117,6 @@ const elements = {
   sidebarCollapseButton: requiredElement<HTMLButtonElement>('sidebar-collapse-button'),
   sidebarOpenButton: requiredElement<HTMLButtonElement>('sidebar-open-button'),
   homeTitle: requiredElement<HTMLElement>('home-title'),
-  meetingContextFields: requiredElement<HTMLDetailsElement>('meeting-context-fields'),
-  meetingContextAgenda: requiredElement<HTMLInputElement>('meeting-context-agenda'),
-  meetingContextTerms: requiredElement<HTMLTextAreaElement>('meeting-context-terms'),
-  meetingContextError: requiredElement<HTMLElement>('meeting-context-error'),
   meetingSearchInput: requiredElement<HTMLInputElement>('meeting-search-input'),
   historySearchEmpty: requiredElement<HTMLElement>('history-search-empty'),
   summaryToggleButton: requiredElement<HTMLButtonElement>('summary-toggle-button'),
@@ -261,7 +258,7 @@ let sonioxPreview = '';
 let sessionTransition = false;
 let currentSessionId = '';
 let currentMeetingId = '';
-let meetingContext: MeetingContext | undefined;
+let recognitionContext: MeetingContext | undefined;
 let summaryMaterials: SummaryMaterial[] | undefined;
 let meetingStartedAt: number | null = null;
 let meetingEndedAt: number | null = null;
@@ -401,7 +398,6 @@ document.addEventListener('click', event => {
 });
 
 elements.newMeetingButton.addEventListener('click', beginMeeting);
-elements.meetingContextFields.addEventListener('input', () => { elements.meetingContextError.hidden = true; });
 elements.workspaceStartButton.addEventListener('click', () => {
   if (!appState.meetingStarted || appState.meetingEnded) {
     void beginMeeting();
@@ -518,22 +514,6 @@ window.addEventListener('pagehide', () => {
 
 function beginMeeting(): void {
   if (pageUnloading || sessionTransition || finalSummaryController.retryInProgress || (appState.meetingStarted && !appState.meetingEnded)) return;
-  let context: MeetingContext | undefined;
-  if (meetingRoomMode) {
-    try {
-      context = parseMeetingContext({
-        agenda: elements.meetingContextAgenda.value.trim(),
-        terms: elements.meetingContextTerms.value.split('\n').map((term) => term.trim()).filter(Boolean),
-      });
-    } catch {
-      if (appState.view !== 'home') returnHomeFromDetail();
-      elements.meetingContextFields.open = true;
-      elements.meetingContextError.textContent = '議題は120文字まで、略語・人名は1行に1件、各40文字で合計10件まで入力できます。';
-      elements.meetingContextError.hidden = false;
-      elements.meetingContextError.focus();
-      return;
-    }
-  }
   const requirements = correctionExternalProcessingRequirements();
   const settings = createMeetingSettingsSnapshot({
     ...meetingSetupDraft,
@@ -543,18 +523,15 @@ function beginMeeting(): void {
   setHistoryExpanded(false);
   clearPersistedMeetingDetail();
   resetMeetingData();
-  meetingContext = context;
+  meetingGlossary = parseMeetingGlossary(savedGlossary);
+  const referenceTexts = meetingRoomMode && settings.transcriptionProvider === 'soniox'
+    ? meetingMaterials.recognitionTexts() : [];
+  const terms = materialRecognitionTerms(referenceTexts, meetingGlossary);
+  recognitionContext = terms.length ? { terms } : undefined;
   summaryMaterials = meetingRoomMode ? meetingMaterials.consume() : undefined;
-  if (meetingRoomMode) {
-    elements.meetingContextAgenda.value = '';
-    elements.meetingContextTerms.value = '';
-    elements.meetingContextError.hidden = true;
-    elements.meetingContextFields.open = false;
-  }
   setSummaryExpanded(false);
   meetingSettingsSnapshot = settings;
   meetingCorrectionRequested = elements.setupCorrectionToggle.checked;
-  meetingGlossary = parseMeetingGlossary(savedGlossary);
   meetingSummaryExternalAllowed = Boolean(settings.liveSummaryEnabled && (settings.summaryProvider === 'openai' || setupSummaryStatus?.apiUsed));
   currentMeetingId = createSessionId();
   meetingStartedAt = null;
@@ -708,7 +685,7 @@ async function startSession(): Promise<void> {
       language: meetingSettingsSnapshot.language as TranscriptionLanguage,
       audioFormat: capture.currentMimeType,
       groqModel: meetingSettingsSnapshot.groqModel,
-      ...(meetingSettingsSnapshot.transcriptionProvider === 'soniox' && meetingContext ? { meetingContext } : {}),
+      ...(meetingSettingsSnapshot.transcriptionProvider === 'soniox' && recognitionContext ? { meetingContext: recognitionContext } : {}),
       callbacks: {
         onStateChange: renderTranscriptionState,
         onReconnectAttempt: (attempt, maxAttempts) => {
@@ -944,7 +921,7 @@ function createSummaryCoordinator(
     onLiveSummary: renderLiveSummary,
     onUsage: renderUsage,
     onError: (error) => renderSummaryWarning(error.message),
-  }, allowExternal, false, expectedProvider, meetingContext, summaryMaterials);
+  }, allowExternal, false, expectedProvider, undefined, summaryMaterials);
 }
 
 function createCorrectionCoordinator(sessionId: string): CorrectionCoordinator {
@@ -1357,7 +1334,6 @@ function renderHomeState(): void {
   elements.resumeMeetingButton.setAttribute('aria-pressed', String(appState.view === 'meeting'));
   elements.homeActiveMeeting.hidden = !active;
   elements.newMeetingButton.hidden = active;
-  elements.meetingContextFields.hidden = active || !meetingRoomMode;
   const onHome = appState.view === 'home';
   elements.historyModeToggle.hidden = !onHome;
   elements.historyStaticTitle.hidden = onHome;

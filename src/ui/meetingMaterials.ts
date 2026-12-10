@@ -14,12 +14,15 @@ export function initializeMeetingMaterials(section: HTMLElement, readPdf = readP
   const list = section.querySelector<HTMLUListElement>('#meeting-material-list')!;
   const reference = section.querySelector<HTMLElement>('#meeting-material-reference')!;
   const optIn = section.querySelector<HTMLInputElement>('#meeting-material-use-text')!;
+  const useTerms = section.querySelector<HTMLInputElement>('#meeting-material-use-terms')!;
   const entries: Entry[] = [];
 
   function updateReference(): void {
     reference.hidden = !entries.some(entry => entry.available);
-    optIn.disabled = !entries.some(entry => entry.text);
-    if (optIn.disabled) optIn.checked = false;
+    for (const choice of [optIn, useTerms]) {
+      choice.disabled = !entries.some(entry => entry.text);
+      if (choice.disabled) choice.checked = false;
+    }
   }
 
   function add(material: MeetingMaterial): void {
@@ -127,6 +130,7 @@ export function initializeMeetingMaterials(section: HTMLElement, readPdf = readP
 
   return {
     forSharing: () => entries.map(entry => entry.material),
+    recognitionTexts: () => useTerms.checked ? entries.flatMap(entry => entry.text ? [entry.text] : []) : [],
     /** Snapshot only opted-in, ready excerpts. Nothing carries over to a subsequent meeting. */
     consume(): SummaryMaterial[] | undefined {
       const excerpts = optIn.checked ? entries.flatMap(entry => entry.text ? [{ text: entry.text }] : []) : [];
@@ -139,6 +143,7 @@ export function initializeMeetingMaterials(section: HTMLElement, readPdf = readP
         entry.note = undefined;
       }
       optIn.checked = false;
+      useTerms.checked = false;
       status.textContent = '';
       updateReference();
       return excerpts.length ? excerpts : undefined;
