@@ -426,11 +426,12 @@
       <p id="cloud-share-status" role="status"></p>
       <button id="cloud-share-sign-in" type="button" class="secondary-button" hidden>Googleログインを開く</button>
       <form id="cloud-share-create" class="cloud-share-form" hidden>
-        <p>名前と以下の資料だけを保存します。招待した相手だけが30日間開けます。</p>
+        <p>会議名と以下の資料を共有します。共有期限は30日です。</p>
         <ul id="cloud-share-selection" aria-label="共有する資料"></ul>
         <label class="field">会議名<input name="title" maxlength="120" required /></label>
-        <label class="field">相手のGoogleアカウント<input name="recipient" type="email" maxlength="254" required /></label>
-        <button class="primary-action" type="submit">招待リンクを作成</button>
+        <label class="field">相手のGoogleアカウント（任意）<input name="recipient" type="email" maxlength="254" aria-describedby="cloud-share-audience-help" /></label>
+        <p id="cloud-share-audience-help">空欄なら、入室してGoogleログインした人がリンクで開けます。転送されたリンクも使えます。入力すると指定したアカウントだけに限定されます。</p>
+        <button class="primary-action" type="submit">共有リンクを作成</button>
       </form>
       <section id="cloud-share-view" class="cloud-share-view" hidden>
         <p id="cloud-share-expiry"></p>
@@ -440,7 +441,8 @@
         <p id="cloud-share-summary"></p>
         <section id="cloud-share-owner" class="cloud-share-view" aria-label="主催者の操作" hidden>
           <canvas id="cloud-share-qr" class="cloud-share-qr" role="img" aria-label="会議の招待QRコード" hidden></canvas>
-          <label class="field">招待リンク<input id="cloud-share-url" type="url" readonly /></label>
+          <p id="cloud-share-audience"></p>
+          <label class="field">共有リンク<input id="cloud-share-url" type="url" readonly /></label>
           <button id="cloud-share-copy" class="secondary-button" type="button">リンクをコピー</button>
           <form id="cloud-share-publish" class="cloud-share-form">
             <label class="field">共有する最終要約<textarea name="summary" rows="5" maxlength="40000" required></textarea></label>

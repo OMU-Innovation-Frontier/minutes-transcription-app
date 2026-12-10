@@ -11,9 +11,11 @@ export async function verifyGoogleShareIdentity(
     || !/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/u.test(authorization)) return null;
   const result = await send(new URL('/auth/v1/user', origin), {
     headers: { apikey: apiKey, authorization },
-    redirect: 'error', signal: AbortSignal.timeout(5000),
+    // Workers only supports follow/manual. Do not let auth headers follow redirects.
+    redirect: 'manual', signal: AbortSignal.timeout(5000),
   });
   if (result.status === 401 || result.status === 403) return null;
+  if (result.status >= 300 && result.status < 400) throw new Error('Unexpected account verification redirect');
   if (!result.ok) throw new Error('Account verification unavailable');
   const user = await result.json() as {
     id?: unknown; email?: unknown; email_confirmed_at?: unknown;

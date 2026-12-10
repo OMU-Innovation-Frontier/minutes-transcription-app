@@ -13,7 +13,8 @@ type FileMaterial = { kind: 'file'; name: string; base64: string; mediaType: str
 type Material = LinkMaterial | FileMaterial;
 export interface MeetingShare {
   owner: string;
-  recipient: string;
+  // Null is written only for an explicitly requested link audience.
+  recipient: string | null;
   title: string;
   materials: Material[];
   summary: string | null;
@@ -76,7 +77,9 @@ export async function meetingShare(request: Request, services: Services): Promis
   const storage = await locate(secret);
   const item = await storage.get();
   const owner = item?.owner === user.id;
-  if (!item || item.expiresAt <= now || (!owner && item.recipient !== normalizeEmail(user.email))) return reply(404);
+  const email = normalizeEmail(user.email);
+  if (!item || item.expiresAt <= now || (!owner && (!email
+    || (item.recipient !== null && item.recipient !== email)))) return reply(404);
   if (action === 'revoke') return owner && await storage.revoke(user.id, now) ? reply(204) : reply(404);
   if (action === 'publish') {
     if (!owner) return reply(404);
@@ -104,6 +107,7 @@ export async function meetingShare(request: Request, services: Services): Promis
   return reply(200, {
     title: item.title, summary: item.summary, expiresAt: item.expiresAt,
     role: owner ? 'owner' : 'guest',
+    audience: item.recipient === null ? 'link' : 'account',
     materials: item.materials.map((material, index) => material.kind === 'link' ? material : {
       kind: material.kind, name: material.name, mediaType: material.mediaType, index,
     }),
@@ -132,9 +136,12 @@ function boundedText(input: unknown, max: number): string | undefined {
 
 function validateShare(input: unknown, user: ShareIdentity, now: number): MeetingShare | undefined {
   const data = record(input);
-  const recipient = normalizeEmail(data?.recipient);
+  if (!data || (data.audience !== undefined && data.audience !== 'account' && data.audience !== 'link')) return undefined;
+  const linked = data.audience === 'link';
+  if (linked && data.recipient !== undefined) return undefined;
+  const recipient = linked ? null : normalizeEmail(data.recipient);
   const title = boundedText(data?.title, 120);
-  if (!recipient || recipient === normalizeEmail(user.email) || !title || !Array.isArray(data?.materials)
+  if ((!linked && (!recipient || recipient === normalizeEmail(user.email))) || !title || !Array.isArray(data.materials)
     || data.materials.length < 1 || data.materials.length > 6) return undefined;
   let total = 0;
   const materials: Material[] = [];

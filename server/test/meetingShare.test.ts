@@ -88,6 +88,56 @@ describe('meeting share boundary', () => {
     expect(await (await call('view', invitation)).json()).toMatchObject({ summary: '次回の日程を決めた。' });
   });
 
+  it('allows verified link holders to read and download but not manage the share', async () => {
+    const { call, verify, expireAt } = setup();
+    const response = await call('create', '', { title: shareInputs.title, materials, audience: 'link' });
+    expect(response.status).toBe(201);
+    const { invitation, expiresAt } = await response.json();
+    expect(await (await call('view', invitation)).json()).toMatchObject({ role: 'owner', audience: 'link' });
+    expect((await call('publish', invitation, { summary: '共有する要約' })).status).toBe(204);
+    verify.mockResolvedValue(other);
+    expect(await (await call('view', invitation)).json()).toMatchObject({
+      role: 'guest', audience: 'link', summary: '共有する要約',
+    });
+    expect(await (await call('download', invitation, undefined, '1')).text()).toBe(file);
+    expect((await call('publish', invitation, { summary: '未許可の要約' })).status).toBe(404);
+    expect((await call('revoke', invitation)).status).toBe(404);
+    expect((await call('view', 'A'.repeat(43))).status).toBe(404);
+    verify.mockResolvedValue(null);
+    expect((await call('view', invitation)).status).toBe(401);
+    verify.mockResolvedValue(other);
+    expireAt(expiresAt);
+    expect((await call('view', invitation)).status).toBe(404);
+  });
+
+  it.each([
+    { recipient: '' },
+    { audience: 'account', recipient: 'bad email' },
+    { audience: 'link', recipient: guest.email },
+    { audience: 'unknown', recipient: guest.email },
+    { recipient: null },
+  ])('never broadens an ambiguous recipient request: %j', async (target) => {
+    const { call, rows } = setup();
+    expect((await call('create', '', { title: shareInputs.title, materials, ...target })).status).toBe(400);
+    expect(rows.size).toBe(0);
+  });
+
+  it('still limits an explicitly specified account and lets the owner revoke a link share', async () => {
+    const { call, verify } = setup();
+    const restricted = await call('create', '', { ...shareInputs, audience: 'account' });
+    const linked = await call('create', '', { title: shareInputs.title, materials, audience: 'link' });
+    expect(restricted.status).toBe(201);
+    expect(linked.status).toBe(201);
+    const accountToken = (await restricted.json()).invitation;
+    const linkToken = (await linked.json()).invitation;
+    expect((await call('revoke', linkToken)).status).toBe(204);
+    verify.mockResolvedValue(other);
+    expect((await call('view', accountToken)).status).toBe(404);
+    expect((await call('view', linkToken)).status).toBe(404);
+    verify.mockResolvedValue(guest);
+    expect(await (await call('view', accountToken)).json()).toMatchObject({ role: 'guest', audience: 'account' });
+  });
+
   it('denies access after owner revocation, even if a client presents an old invitation', async () => {
     const { call, create, verify } = setup();
     const { invitation } = await create();
@@ -146,4 +196,15 @@ describe('Google share identity', () => {
     expect(await verify()).toBeNull();
     expect(await verify()).toBeNull();
   });
+});
+
+it('does not follow redirects from the identity endpoint in a Cloudflare-compatible request', async () => {
+  const request = new Request(origin, { headers: { authorization: 'Bearer synthetic.test.value' } });
+  const send = vi.fn<typeof fetch>().mockImplementation(async (_input, options) => {
+    if (options?.redirect !== 'manual') throw new TypeError('Unsupported redirect mode');
+    return new Response(null, { status: 307, headers: { location: 'https://unrelated.example.test/' } });
+  });
+  await expect(verifyGoogleShareIdentity(request, 'https://project.supabase.co', 'sb_publishable_fixture', send))
+    .rejects.toThrow('Unexpected account verification redirect');
+  expect(send).toHaveBeenCalledTimes(1);
 });

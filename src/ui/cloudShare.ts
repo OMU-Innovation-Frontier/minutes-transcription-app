@@ -81,11 +81,12 @@ export async function initializeCloudShare(
   }
 
   function failure(response: Response): void {
-    status.textContent = response.status === 401 ? '招待先のGoogleアカウントでログインしてください。'
+    status.textContent = response.status === 401 ? 'Googleでログインしてください。アカウント指定のリンクは、指定されたアカウントで開いてください。'
       : response.status === 404 ? 'このアカウントでは開けないか、共有が終了しています。'
       : response.status === 429 ? '今日の招待リンク作成上限に達しました。'
       : response.status === 400 ? '会議名・メール・資料の形式やサイズを確認してください。'
-      : '操作できませんでした。時間をおいて再度お試しください。';
+      : response.status === 413 ? '資料が大きすぎるため、5 MiB以内にしてお試しください。'
+      : '共有処理が完了しませんでした（エラー ' + response.status + '）。';
     signIn.hidden = response.status !== 401;
   }
 
@@ -102,7 +103,7 @@ export async function initializeCloudShare(
     const response = await request('view');
     if (!response.ok) { failure(response); return; }
     const item = await response.json() as {
-      title: string; summary: string | null; role: string; expiresAt: number;
+      title: string; summary: string | null; role: string; expiresAt: number; audience?: 'link' | 'account';
       materials: ({ kind: 'file'; name: string; index: number } | { kind: 'link'; href: string })[];
     };
     heading.textContent = item.title;
@@ -142,6 +143,9 @@ export async function initializeCloudShare(
     create.hidden = true;
     view.hidden = false;
     owner.hidden = item.role !== 'owner';
+    element('cloud-share-audience').textContent = item.role !== 'owner' ? '' : item.audience === 'link'
+      ? '閲覧できる人：リンクを持ち、入室とGoogleログインを済ませた人'
+      : '閲覧できる人：指定したGoogleアカウントのみ';
     link.value = item.role === 'owner' ? invitationUrl(invitation) : '';
     const qr = element<HTMLCanvasElement>('cloud-share-qr');
     qr.hidden = !link.value || !renderInvitationQr(qr, link.value);
@@ -198,8 +202,12 @@ export async function initializeCloudShare(
       status.textContent = '招待リンクを作成中…';
       const materials = await Promise.all(selection.map(async material => 'file' in material
         ? { kind: 'file', name: material.file.name, base64: await encode(material.file) }
-        : { kind: 'link', href: material.url }));
-      const response = await request('create', { title: fields.get('title'), recipient: fields.get('recipient'), materials });
+        : { kind: 'link', href: material.url })).catch(() => null);
+      if (!materials) { status.textContent = '資料を読み込めませんでした。ファイルを選び直してください。'; return; }
+      const recipient = String(fields.get('recipient') ?? '').trim();
+      const target = recipient ? { audience: 'account', recipient } : { audience: 'link' };
+      const response = await request('create', { title: fields.get('title'), ...target, materials }).catch(() => null);
+      if (!response) { status.textContent = '共有サーバーに接続できませんでした。通信状況を確認してください。'; return; }
       if (!response.ok) { failure(response); return; }
       const result = await response.json() as { invitation: string };
       if (!TOKEN.test(result.invitation)) throw new Error('Invalid invitation');
@@ -208,7 +216,7 @@ export async function initializeCloudShare(
       selection = [];
       create.reset();
       await load();
-      if (!view.hidden) status.textContent = '招待リンクを作成しました。';
+      if (!view.hidden) status.textContent = '共有リンクを作成しました。';
     });
   });
   element('cloud-share-copy').addEventListener('click', () => void run(async () => {
