@@ -1,4 +1,5 @@
 import { forgetMeetingInvitation, invitationUrl, keepMeetingInvitation } from '../account/meetingInvitation';
+import type { FinalMeetingSummary } from '../../shared/summary';
 import type { MeetingMaterial } from './meetingMaterials';
 import { renderInvitationQr } from './invitationQr';
 import './cloudShare.css';
@@ -6,11 +7,14 @@ import './cloudShare.css';
 const PATH = '/api/meeting-share';
 const MAX_BYTES = 5 * 1024 * 1024;
 const TOKEN = /^[A-Za-z0-9_-]{43}$/u;
-type Action = 'create' | 'view' | 'download' | 'publish' | 'revoke';
+type Action = 'create' | 'view' | 'download' | 'publish' | 'revoke' | 'bind-recording' | 'publish-final';
+
+export type PublishSharedFinal = (summary: FinalMeetingSummary) => Promise<boolean>;
 
 export interface CreatedMeetingShare {
   title: string;
   materials: readonly MeetingMaterial[];
+  bindRecording: (meetingId: string) => Promise<PublishSharedFinal | undefined>;
 }
 
 export async function initializeCloudShare(
@@ -64,16 +68,18 @@ export async function initializeCloudShare(
     publish.reset();
   });
 
-  async function request(action: Action, body?: object, index?: number): Promise<Response> {
+  async function request(
+    action: Action, body?: object, index?: number, target = invitation, signal?: AbortSignal,
+  ): Promise<Response> {
     const access = await getAccessToken();
     if (!access) return new Response(null, { status: 401 });
     const headers = new Headers({
       'authorization': 'Bearer ' + access, 'x-meeting-share-action': action,
-      'x-meeting-share': invitation,
+      'x-meeting-share': target,
     });
     if (body) headers.set('content-type', 'application/json');
     if (index !== undefined) headers.set('x-meeting-share-file', String(index));
-    return fetch(PATH, { method: 'POST', headers, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
+    return fetch(PATH, { method: 'POST', headers, body: body ? JSON.stringify(body) : undefined, cache: 'no-store', signal });
   }
 
   async function run(work: () => Promise<void>): Promise<void> {
@@ -213,14 +219,24 @@ export async function initializeCloudShare(
       const recipient = String(fields.get('recipient') ?? '').trim();
       const target = recipient ? { audience: 'account', recipient } : { audience: 'link' };
       const title = String(fields.get('title') ?? '').trim();
-      const response = await request('create', { title, ...target, materials }).catch(() => null);
+      const response = await request('create', { title, ...target, materials, autoPublishFinal: true }).catch(() => null);
       if (!response) { status.textContent = '共有サーバーに接続できませんでした。通信状況を確認してください。'; return; }
       if (!response.ok) { failure(response); return; }
       const result = await response.json() as { invitation: string };
       if (!TOKEN.test(result.invitation)) throw new Error('Invalid invitation');
       invitation = result.invitation;
       saveOwnerInvite(invitation);
-      onOwnerShareChange?.({ title, materials: selection });
+      const createdInvitation = invitation;
+      onOwnerShareChange?.({
+        title, materials: selection,
+        bindRecording: async meetingId => {
+          const bound = await request('bind-recording', { meetingId }, undefined, createdInvitation, AbortSignal.timeout(10_000));
+          if (bound.status !== 204) return undefined;
+          return async summary => (await request(
+            'publish-final', { meetingId, summary }, undefined, createdInvitation, AbortSignal.timeout(10_000),
+          )).status === 204;
+        },
+      });
       selection = [];
       create.reset();
       await load();

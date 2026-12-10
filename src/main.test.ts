@@ -385,13 +385,16 @@ it('displays Soniox speaker text while recording and saves only confirmed turns'
   expect(document.getElementById('interim-text')?.textContent).toBe('');
 });
 
-it('waits for PDF preparation and requires an explicit recording start after sharing', async () => {
+it('starts recording explicitly and publishes its final summary only to the bound share', async () => {
   vi.resetModules();
   vi.stubGlobal('indexedDB', {});
   vi.stubEnv('PROD', true);
   startProvider.mockClear();
   startMicrophone.mockClear();
   let sharedTitle = '';
+  let createCount = 0;
+  let boundMeetingId = '';
+  const publications: Array<{ meetingId: string; summary: { overview: string } }> = [];
   let completeRead!: (result: { text: string; partial: boolean }) => void;
   readPdf.mockImplementationOnce(() => new Promise(resolve => { completeRead = resolve; }));
   const request = vi.fn(async (url: string, init?: RequestInit) => {
@@ -401,8 +404,26 @@ it('waits for PDF preparation and requires an explicit recording start after sha
     if (url === '/api/meeting-share') {
       if (init?.method === 'HEAD') return new Response(null, { status: 204 });
       if (new Headers(init?.headers).get('x-meeting-share-action') === 'create') {
+        expect(body.autoPublishFinal).toBe(true);
         sharedTitle = body.title;
-        return Response.json({ invitation: 'A'.repeat(43) }, { status: 201 });
+        createCount += 1;
+        return Response.json({ invitation: (createCount === 1 ? 'A' : createCount === 2 ? 'C' : 'D').repeat(43) }, { status: 201 });
+      }
+      const headers = new Headers(init?.headers);
+      const action = headers.get('x-meeting-share-action');
+      if (action === 'bind-recording') {
+        const target = headers.get('x-meeting-share');
+        expect(target).toBe((createCount === 2 ? 'C' : 'D').repeat(43));
+        boundMeetingId = body.meetingId;
+        return new Response(null, { status: 204 });
+      }
+      if (action === 'publish-final') {
+        const target = headers.get('x-meeting-share');
+        expect(target).toBe((createCount === 2 ? 'C' : 'D').repeat(43));
+        expect(body.meetingId).toBe(boundMeetingId);
+        expect(Object.keys(body).sort()).toEqual(['meetingId', 'summary']);
+        publications.push(body);
+        return new Response(null, { status: createCount === 2 ? 204 : 409 });
       }
       const guest = new Headers(init?.headers).get('x-meeting-share') === 'B'.repeat(43);
       return Response.json({ title: guest ? '参加者として開いた別の会議' : sharedTitle,
@@ -454,7 +475,7 @@ it('waits for PDF preparation and requires an explicit recording start after sha
 
   const shareForm = document.querySelector<HTMLFormElement>('#cloud-share-create')!;
   await vi.waitFor(() => expect(button('cloud-share-open').hidden).toBe(false));
-  for (const title of ['共有の旧名', '共有の新しい名前']) {
+  async function createShare(title: string): Promise<void> {
     button('cloud-share-open').click();
     shareForm.querySelector<HTMLInputElement>('[name="title"]')!.value = title;
     shareForm.querySelector<HTMLButtonElement>('[type="submit"]')!.click();
@@ -467,8 +488,10 @@ it('waits for PDF preparation and requires an explicit recording start after sha
     button('cloud-share-copy').click();
     await vi.waitFor(() => expect(button('cloud-share-close').disabled).toBe(false));
     dialog.close();
-    expect(startMicrophone).not.toHaveBeenCalled();
+    expect(new Headers(request.mock.lastCall?.[1]?.headers).get('x-meeting-share-action')).not.toBe('publish-final');
   }
+  await createShare('共有の旧名');
+  await createShare('共有の新しい名前');
   history.replaceState(null, '', '#meeting-invite=' + 'B'.repeat(43));
   window.dispatchEvent(new HashChangeEvent('hashchange'));
   await vi.waitFor(() => expect(document.getElementById('cloud-share-title')?.textContent).toBe('参加者として開いた別の会議'));
@@ -493,6 +516,7 @@ it('waits for PDF preparation and requires an explicit recording start after sha
       selectPdfs(['synthetic-reference.pdf']);
       await vi.waitFor(() => expect(usePdf.disabled).toBe(false));
       usePdf.click();
+      await createShare('掲載に失敗する共有');
     }
     if (scenario === 'unreadable') {
       selectPdfs(['synthetic-blank.pdf']);
@@ -502,7 +526,7 @@ it('waits for PDF preparation and requires an explicit recording start after sha
     button('workspace-start-button').click();
     await vi.waitFor(() => expect(button('end-meeting-button').disabled).toBe(false));
     expect(startMicrophone).toHaveBeenCalledTimes(index + 1);
-    expect(document.getElementById('meeting-title')?.textContent).toBe(index === 0 ? '共有の新しい名前' : '新規会議');
+    expect(document.getElementById('meeting-title')?.textContent).toBe(index === 0 ? '共有の新しい名前' : index === 3 ? '掲載に失敗する共有' : '新規会議');
     const options = startProvider.mock.lastCall![0];
     expect(createProvider).toHaveBeenLastCalledWith('soniox');
     expect(options.meetingContext).toEqual(withPdf ? { terms: ['ミナトリンク', 'NEBULA'] } : undefined);
@@ -534,10 +558,17 @@ it('waits for PDF preparation and requires an explicit recording start after sha
       expect(body).not.toHaveProperty('meetingContext');
     }
     expect(requestBodies('/live').at(-1).meetingId).toBe(requestBodies('/final').at(-1).meetingId);
+    if (index === 0 || index === 3) {
+      await vi.waitFor(() => expect(document.getElementById('detail-final-share-status')?.textContent)
+        .toContain(index === 0 ? '掲載しました' : '自動掲載できませんでした'));
+      expect(document.getElementById('final-summary')?.textContent).toContain('合成要約');
+    }
     if (index === 0) expect(document.getElementById('detail-title')?.textContent).toBe('共有の新しい名前');
     button('detail-home-button').click();
   }
   expect(start.textContent?.trim()).toBe('新規会議');
   expect(request.mock.calls.some(([, init]) => new Headers(init?.headers).get('x-meeting-share-action') === 'publish')).toBe(false);
+  expect(publications.map(item => item.meetingId)).toEqual([requestBodies('/final')[0].meetingId, requestBodies('/final')[3].meetingId]);
+  expect(publications.every(item => item.summary.overview === '合成要約')).toBe(true);
   expect(requestBodies('/final')[0].meetingId).not.toBe(requestBodies('/final')[1].meetingId);
 });

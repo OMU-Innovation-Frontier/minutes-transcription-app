@@ -216,6 +216,7 @@
                   </div>
                 </section>
               </div>
+              <p id="detail-final-share-status" role="status" hidden></p>
               <p id="detail-persistence-note" class="persistence-note">履歴の保存状態を確認しています。</p>
               <section id="persisted-detail-actions" class="persisted-detail-actions" aria-labelledby="persisted-detail-actions-title" hidden aria-hidden="true">
                 <h2 id="persisted-detail-actions-title">履歴の管理</h2>
@@ -424,7 +425,7 @@
       <p id="cloud-share-status" role="status"></p>
       <button id="cloud-share-sign-in" type="button" class="secondary-button" hidden>Googleログインを開く</button>
       <form id="cloud-share-create" class="cloud-share-form" hidden>
-        <p>会議名と以下の資料を共有します。共有期限は30日です。</p>
+        <p>会議名と以下の資料を共有します。共有期限は30日です。この会議の最終要約を作成すると、同じリンクで共有します。</p>
         <ul id="cloud-share-selection" aria-label="共有する資料"></ul>
         <label class="field">会議名<input name="title" maxlength="120" required /></label>
         <label class="field">相手のGoogleアカウント（任意）<input name="recipient" type="email" maxlength="254" aria-describedby="cloud-share-audience-help" /></label>

@@ -42,5 +42,5 @@ it.each([
     expect(document.querySelector('#cloud-share-audience')?.textContent).toContain(audienceText);
   });
   const payload = JSON.parse(String(fetch.mock.calls[1]?.[1]?.body));
-  expect(payload).toEqual({ title: 'テスト会議', materials: [{ kind: 'link', href: 'https://example.test/agenda' }], ...target });
+  expect(payload).toEqual({ title: 'テスト会議', materials: [{ kind: 'link', href: 'https://example.test/agenda' }], ...target, autoPublishFinal: true });
 });

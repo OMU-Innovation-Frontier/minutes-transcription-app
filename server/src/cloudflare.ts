@@ -13,7 +13,7 @@ import { SONIOX_ENDPOINT, SonioxProvider, type ConnectSoniox } from './providers
 import { sonioxError, sonioxStatusError } from './providers/soniox/sonioxTranscript.js';
 import { createSonixProviderFactory } from './providers/sonix/sonixProvider.js';
 
-import { meetingShare, SHARE_PREFIX, type MeetingShare, type ShareManifest, type ShareStorage } from './sharing/meetingShare.js';
+import { meetingShare, SHARE_PREFIX, updateRecordingShare, type RecordingShareUpdate, type MeetingShare, type ShareManifest, type ShareStorage } from './sharing/meetingShare.js';
 import { verifyGoogleShareIdentity } from './sharing/googleIdentity.js';
 
 interface Fetcher { fetch(request: Request): Promise<Response> }
@@ -205,6 +205,16 @@ export class MeetingShareDurableObject extends DurableObject<Env> implements Sha
         data.push(part);
       }
       return data.join('');
+    });
+  }
+
+  async updateRecording(update: RecordingShareUpdate): Promise<boolean> {
+    return this.ctx.storage.transaction(async transaction => {
+      const value = await transaction.get<StoredShare>('share');
+      const next = updateRecordingShare(value, { ...update, now: Date.now() });
+      if (!next) return false;
+      if (next !== value) await transaction.put('share', next);
+      return true;
     });
   }
 

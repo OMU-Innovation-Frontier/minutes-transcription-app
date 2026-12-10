@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { meetingShare, type MeetingShare, type ShareStorage } from '../src/sharing/meetingShare.js';
+import { meetingShare, updateRecordingShare, type MeetingShare, type ShareStorage } from '../src/sharing/meetingShare.js';
 import { verifyGoogleShareIdentity } from '../src/sharing/googleIdentity.js';
 
 const origin = 'https://minutes.example.test';
@@ -28,6 +28,13 @@ function setup() {
         const item = rows.get(digest)?.materials[index];
         return item?.kind === 'file' ? item.base64 : undefined;
       },
+      async updateRecording(update) {
+        const value = rows.get(digest);
+        const result = updateRecordingShare(value, update);
+        if (!result) return false;
+        rows.set(digest, result);
+        return true;
+      },
       async publish(owner, summary) {
         const row = rows.get(digest); if (row?.owner !== owner) return false;
         row.summary = summary; return true;
@@ -47,8 +54,8 @@ function setup() {
     }),
     { origin, locate, verify, reserveCreate, now: () => clock },
   );
-  async function create() {
-    const response = await call('create', '', shareInputs);
+  async function create(autoPublishFinal = false) {
+    const response = await call('create', '', { ...shareInputs, ...(autoPublishFinal ? { autoPublishFinal: true } : {}) });
     expect(response.status).toBe(201);
     const { invitation, expiresAt } = await response.json();
     expect(rows.has(invitation)).toBe(false);
@@ -207,4 +214,47 @@ it('does not follow redirects from the identity endpoint in a Cloudflare-compati
   await expect(verifyGoogleShareIdentity(request, 'https://project.supabase.co', 'sb_publishable_fixture', send))
     .rejects.toThrow('Unexpected account verification redirect');
   expect(send).toHaveBeenCalledTimes(1);
+});
+
+it('automatically publishes only to an eligible owner-bound share and preserves manual edits', async () => {
+  const { call, create, verify, expireAt } = setup();
+  const legacy = await create();
+  const eligible = await create(true);
+  const expired = await create(true);
+  const reference = { meetingId: 'fixture-meeting' };
+  const summary = { version: 1, overview: '合成の概要', agenda: [], keyPoints: [], decisions: [],
+    unresolvedItems: [], actionItems: [], nextChecks: [] };
+  const final = { ...reference, summary };
+  expect((await call('bind-recording', legacy.invitation, reference)).status).toBe(404);
+  expect((await call('publish-final', eligible.invitation, final)).status).toBe(409);
+
+  verify.mockResolvedValue(guest);
+  expect((await call('bind-recording', eligible.invitation, reference)).status).toBe(404);
+  expect((await call('publish-final', eligible.invitation, final)).status).toBe(404);
+  verify.mockResolvedValue(host);
+  expect((await call('bind-recording', eligible.invitation, reference)).status).toBe(204);
+  expect((await call('bind-recording', eligible.invitation, { meetingId: 'wrong' })).status).toBe(409);
+  expect((await call('publish-final', eligible.invitation, { ...final, meetingId: 'wrong' })).status).toBe(409);
+  expect((await call('publish-final', eligible.invitation, { ...final, summary: '生の文字起こし' })).status).toBe(400);
+  expect((await call('publish-final', eligible.invitation, final)).status).toBe(204);
+
+  verify.mockResolvedValue(guest);
+  const view = await (await call('view', eligible.invitation)).json();
+  expect(view).toMatchObject({ summary: summary.overview, role: 'guest', audience: 'account' });
+  expect(view).not.toHaveProperty('recordingId');
+  expect((await (await call('view', legacy.invitation)).json()).summary).toBeNull();
+  verify.mockResolvedValue(other);
+  expect((await call('view', eligible.invitation)).status).toBe(404);
+  verify.mockResolvedValue(host);
+  expect((await call('publish', eligible.invitation, { summary: '手動で修正した要約' })).status).toBe(204);
+  expect((await call('publish-final', eligible.invitation, final)).status).toBe(204);
+  expect((await (await call('view', eligible.invitation)).json()).summary).toBe('手動で修正した要約');
+  expect((await call('revoke', eligible.invitation)).status).toBe(204);
+  expect((await call('publish-final', eligible.invitation, final)).status).toBe(404);
+
+  expect((await call('bind-recording', expired.invitation, reference)).status).toBe(204);
+  expect((await call('publish', expired.invitation, { summary: '先に手動公開した要約' })).status).toBe(204);
+  expect((await call('publish-final', expired.invitation, final)).status).toBe(409);
+  expireAt(expired.expiresAt);
+  expect((await call('publish-final', expired.invitation, final)).status).toBe(404);
 });

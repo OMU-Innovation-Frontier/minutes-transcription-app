@@ -6,7 +6,7 @@ import './styles.css';
 import './ui/workspace.css';
 import { initializeWorkspacePresentation } from './ui/workspacePresentation';
 import type { SummaryMaterial } from '../shared/summaryMaterials';
-import { initializeCloudShare, type CreatedMeetingShare } from './ui/cloudShare';
+import { initializeCloudShare, type CreatedMeetingShare, type PublishSharedFinal } from './ui/cloudShare';
 import { initializeMeetingMaterials } from './ui/meetingMaterials';
 import { initializeMeetingShareDialog } from './history/meetingShareDialog';
 import type { LiveMeetingSummary, MeetingUsageSummary, SpeakerNameSuggestion } from '../shared/summary';
@@ -83,6 +83,7 @@ import {
   FinalMeetingSummaryController,
   renderFinalMeetingSummary,
   type CompleteFinalMeetingSummaryOptions,
+  type FinalMeetingSummaryState,
 } from './summary/finalMeetingSummary';
 
 function requiredElement<T extends HTMLElement>(id: string): T {
@@ -175,6 +176,7 @@ const elements = {
   detailTranscriptSection: requiredElement<HTMLElement>('detail-transcript-section'),
   detailTranscript: requiredElement<HTMLOListElement>('detail-transcript'),
   detailTranscriptEmpty: requiredElement<HTMLElement>('detail-transcript-empty'),
+  detailFinalShareStatus: requiredElement<HTMLElement>('detail-final-share-status'),
   detailPersistenceNote: requiredElement<HTMLElement>('detail-persistence-note'),
   persistedDetailActions: requiredElement<HTMLElement>('persisted-detail-actions'),
   deleteMeetingHistoryButton: requiredElement<HTMLButtonElement>('delete-meeting-history-button'),
@@ -261,6 +263,8 @@ let currentSessionId = '';
 let currentMeetingId = '';
 let recognitionContext: MeetingContext | undefined;
 let pendingMeetingShare: CreatedMeetingShare | undefined;
+let boundShare: { meetingId: string; publish: Promise<PublishSharedFinal | undefined> } | undefined;
+let finalShareMessage = '';
 let recordingStartedFromShare = false;
 let summaryMaterials: SummaryMaterial[] | undefined;
 let meetingStartedAt: number | null = null;
@@ -541,6 +545,11 @@ function beginMeeting(): void {
   meetingCorrectionRequested = elements.setupCorrectionToggle.checked;
   meetingSummaryExternalAllowed = Boolean(settings.liveSummaryEnabled && (settings.summaryProvider === 'openai' || setupSummaryStatus?.apiUsed));
   currentMeetingId = createSessionId();
+  boundShare = share ? {
+    meetingId: currentMeetingId,
+    publish: share.bindRecording(currentMeetingId).catch(() => undefined),
+  } : undefined;
+  finalShareMessage = '';
   meetingStartedAt = null;
   meetingEndedAt = null;
   meetingTitle = share?.title ?? settings.title;
@@ -843,10 +852,24 @@ async function finishMeeting(withSummary: boolean): Promise<void> {
       void meetingHistoryListController.refresh();
     }
   }
+  void publishFinalToBoundShare(finalSummaryState);
   sessionTransition = false;
   renderControls();
   renderHomeState();
   renderDetailView();
+}
+
+async function publishFinalToBoundShare(state: FinalMeetingSummaryState): Promise<void> {
+  const share = boundShare;
+  if (!share || state.status !== 'succeeded' || state.record.meetingId !== share.meetingId) return;
+  // Capture the destination before yielding. A newly created share cannot redirect this result.
+  boundShare = undefined;
+  const publish = await share.publish;
+  const published = await publish?.(state.record.summary).catch(() => false);
+  if (pageUnloading || currentMeetingId !== share.meetingId) return;
+  finalShareMessage = published ? '最終要約を資料共有リンクに掲載しました。'
+    : '最終要約を自動掲載できませんでした。会議の最終要約は引き続き表示できます。';
+  if (appState.view === 'meeting-detail') renderDetailView();
 }
 
 function createFinalSummaryOptions(snapshot: EndedMeetingSnapshot | null = endedMeetingSnapshot): CompleteFinalMeetingSummaryOptions {
@@ -887,6 +910,7 @@ async function retryFinalMeetingSummary(): Promise<void> {
       void meetingHistoryListController.refresh();
     }
   }
+  void publishFinalToBoundShare(finalSummaryState);
   renderControls();
 }
 
@@ -1238,6 +1262,9 @@ function selectPersistedDetailPanel(panel: PersistedDetailPanel): void {
 }
 
 function renderDetailView(): void {
+  const shareMessage = meetingDetailSource?.kind === 'current' ? finalShareMessage : '';
+  elements.detailFinalShareStatus.textContent = shareMessage;
+  elements.detailFinalShareStatus.hidden = !shareMessage;
   if (meetingDetailSource?.kind === 'persisted') {
     const history = meetingHistoryDetailController.state;
     const state = history.status === 'ready' && history.record.meetingId !== meetingDetailSource.meetingId
