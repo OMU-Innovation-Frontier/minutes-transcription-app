@@ -89,6 +89,7 @@ export class GroqSummaryProvider implements SummaryProvider {
         liveSummary: input.liveSummary,
         completedSentences: projectFinalSummarySentences(input.sentences),
         meetingContext: input.meetingContext,
+        summaryMaterials: input.summaryMaterials,
       },
     );
     const summary = validateFinalMeetingSummary(value, allowedIds);
@@ -111,12 +112,33 @@ export class GroqSummaryProvider implements SummaryProvider {
     model: string | undefined,
     schemaName: string,
     schema: object,
-    input: Record<string, unknown> & { meetingContext?: FinalSummaryInput['meetingContext'] },
+    input: Record<string, unknown> & { meetingContext?: FinalSummaryInput['meetingContext']; summaryMaterials?: FinalSummaryInput['summaryMaterials'] },
   ): Promise<unknown> {
     if (!this.options.apiKey) throw new SummaryProviderError('api_key_missing', 'Groq要約のAPIキーがサーバーに設定されていません。');
     if (model !== 'openai/gpt-oss-20b' && model !== 'openai/gpt-oss-120b') throw new SummaryProviderError('model_missing', '要約モデルがサーバーに設定されていません。');
 
-    if (Buffer.byteLength(JSON.stringify(input), 'utf8') > (this.options.maxInputBytes ?? 12_000)) throw new SummaryProviderError('summary_input_too_large', 'Groq要約へ送れる文章量の上限を超えています。文字起こしは保持しています。');
+    const maxInputBytes = this.options.maxInputBytes ?? 12_000;
+    const material = input.summaryMaterials;
+    if (material?.length) {
+      // Optional excerpts must not make a previously valid transcript fail.
+      const base = { ...input, summaryMaterials: undefined };
+      const accepted: NonNullable<FinalSummaryInput['summaryMaterials']> = [];
+      for (const { text } of material) {
+        const chars = Array.from(text);
+        let low = 0;
+        let high = chars.length;
+        while (low < high) {
+          const midpoint = Math.ceil((low + high) / 2);
+          const trial = { ...base, summaryMaterials: [...accepted, { text: chars.slice(0, midpoint).join('') }] };
+          if (Buffer.byteLength(JSON.stringify(trial), 'utf8') <= maxInputBytes) low = midpoint;
+          else high = midpoint - 1;
+        }
+        if (low > 0) accepted.push({ text: chars.slice(0, low).join('').trimEnd() });
+        if (low < chars.length) break;
+      }
+      input = accepted.length ? { ...base, summaryMaterials: accepted } : base;
+    }
+    if (Buffer.byteLength(JSON.stringify(input), 'utf8') > maxInputBytes) throw new SummaryProviderError('summary_input_too_large', 'Groq要約へ送れる文章量の上限を超えています。文字起こしは保持しています。');
 
     if (this.disposed) throw new SummaryProviderError('summary_cancelled', '要約処理は終了しています。');
     if (this.controller) throw new SummaryProviderError('summary_busy', '別の要約処理を実行中です。');
@@ -136,7 +158,7 @@ export class GroqSummaryProvider implements SummaryProvider {
           body: JSON.stringify({
             model,
             messages: [
-              { role: 'system', content: summaryInstructions(purpose, Boolean(input.meetingContext)) },
+              { role: 'system', content: summaryInstructions(purpose, Boolean(input.meetingContext), Boolean(input.summaryMaterials?.length)) },
               { role: 'user', content: JSON.stringify(input) },
             ],
             temperature: 0,

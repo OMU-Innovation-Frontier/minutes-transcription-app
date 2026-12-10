@@ -70,6 +70,20 @@ describe('SummaryHttpClient', () => {
     }));
   });
 
+  it('adds opted-in reference text on the final request, not the live request', async () => {
+    const request = vi.fn(async (url: string, init: RequestInit) => {
+      expect(init.method).toBe('POST');
+      return new Response(JSON.stringify(url.endsWith('/live') ? live(1) : finalSummary()), { status: 200 });
+    });
+    const client = new SummaryHttpClient('http://127.0.0.1:8787', request as unknown as typeof fetch);
+    const sentences = [{ id: 'one', text: 'test sentence', startTime: 0, endTime: 1 }];
+    const excerpts = [{ text: 'PDF excerpt' }];
+    await client.update('meeting-1', null, sentences);
+    await client.finalize('meeting-1', null, sentences, undefined, undefined, excerpts);
+    expect(JSON.parse(String(request.mock.calls[0]?.[1].body))).not.toHaveProperty('summaryMaterials');
+    expect(JSON.parse(String(request.mock.calls[1]?.[1].body))).toMatchObject({ summaryMaterials: excerpts });
+  });
+
   it('does not expose a server error message to the caller', async () => {
     const request = vi.fn(async () => new Response(JSON.stringify({
       code: 'internal_error',

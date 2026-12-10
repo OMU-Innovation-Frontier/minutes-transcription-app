@@ -100,7 +100,7 @@ export async function handleLogin(request: IncomingMessage, response: ServerResp
 
 export async function serveApp(request: IncomingMessage, response: ServerResponse, directory: string, pathname: string): Promise<void> {
   if (request.method !== 'GET' && request.method !== 'HEAD') { response.writeHead(404); response.end(); return; }
-  const types: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.woff': 'font/woff' };
+  const types: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.woff': 'font/woff' };
   try {
     const root = await realpath(resolve(directory));
     const decoded = decodeURIComponent(pathname === '/' ? '/index.html' : pathname);

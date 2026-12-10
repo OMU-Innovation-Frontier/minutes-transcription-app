@@ -93,6 +93,7 @@ export class OpenAISummaryProvider implements SummaryProvider {
         liveSummary: input.liveSummary,
         completedSentences: projectFinalSummarySentences(input.sentences),
         meetingContext: input.meetingContext,
+        summaryMaterials: input.summaryMaterials,
       },
     );
     const summary = validateFinalMeetingSummary(value, allowedIds);
@@ -116,7 +117,7 @@ export class OpenAISummaryProvider implements SummaryProvider {
     reasoningEffort: ReasoningEffort,
     schemaName: string,
     schema: object,
-    input: Record<string, unknown> & { meetingContext?: FinalSummaryInput['meetingContext'] },
+    input: Record<string, unknown> & { meetingContext?: FinalSummaryInput['meetingContext']; summaryMaterials?: FinalSummaryInput['summaryMaterials'] },
   ): Promise<unknown> {
     if (!this.options.apiKey) throw new SummaryProviderError('api_key_missing', 'OpenAI APIキーがサーバーに設定されていません。');
     if (!model) throw new SummaryProviderError('model_missing', '要約モデルがサーバーに設定されていません。');
@@ -138,7 +139,7 @@ export class OpenAISummaryProvider implements SummaryProvider {
           },
           body: JSON.stringify({
             model,
-            instructions: summaryInstructions(purpose, Boolean(input.meetingContext)),
+            instructions: summaryInstructions(purpose, Boolean(input.meetingContext), Boolean(input.summaryMaterials?.length)),
             input: JSON.stringify(input),
             reasoning: { effort: reasoningEffort },
             text: { format: { type: 'json_schema', name: schemaName, strict: true, schema } },

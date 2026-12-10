@@ -5,6 +5,7 @@ import { loadMeetingDraft, saveMeetingDraft, removeMeetingDraft } from './histor
 import './styles.css';
 import './ui/workspace.css';
 import { initializeWorkspacePresentation } from './ui/workspacePresentation';
+import type { SummaryMaterial } from '../shared/summaryMaterials';
 import { initializeCloudShare } from './ui/cloudShare';
 import { initializeMeetingMaterials } from './ui/meetingMaterials';
 import { initializeMeetingShareDialog } from './history/meetingShareDialog';
@@ -261,6 +262,7 @@ let sessionTransition = false;
 let currentSessionId = '';
 let currentMeetingId = '';
 let meetingContext: MeetingContext | undefined;
+let summaryMaterials: SummaryMaterial[] | undefined;
 let meetingStartedAt: number | null = null;
 let meetingEndedAt: number | null = null;
 let meetingHasRecorded = false;
@@ -369,7 +371,7 @@ const capture = new AudioCapture(transcriptionSink, {
   onSinkError: (error) => renderBufferWarning(getErrorMessage(error)),
 });
 
-const sharedMeetingMaterials = initializeMeetingMaterials(elements.meetingMaterials);
+const meetingMaterials = initializeMeetingMaterials(elements.meetingMaterials);
 elements.historyModeToggle.addEventListener('click', () => setModeMenuOpen(elements.sidebarModes.hidden));
 for (const button of [elements.recordingNoteMode, elements.meetingRoomMode]) {
   button.addEventListener('click', () => {
@@ -542,6 +544,7 @@ function beginMeeting(): void {
   clearPersistedMeetingDetail();
   resetMeetingData();
   meetingContext = context;
+  summaryMaterials = meetingRoomMode ? meetingMaterials.consume() : undefined;
   if (meetingRoomMode) {
     elements.meetingContextAgenda.value = '';
     elements.meetingContextTerms.value = '';
@@ -941,7 +944,7 @@ function createSummaryCoordinator(
     onLiveSummary: renderLiveSummary,
     onUsage: renderUsage,
     onError: (error) => renderSummaryWarning(error.message),
-  }, allowExternal, false, expectedProvider, meetingContext);
+  }, allowExternal, false, expectedProvider, meetingContext, summaryMaterials);
 }
 
 function createCorrectionCoordinator(sessionId: string): CorrectionCoordinator {
@@ -1990,7 +1993,7 @@ if (import.meta.env.PROD) {
   }).catch(() => undefined).then(account => {
     if (pageUnloading) return;
     const accountSession = initializeAccountLogin(account);
-    if (accountSession) void initializeCloudShare(sharedMeetingMaterials, accountSession.getAccessToken).catch(() => undefined);
+    if (accountSession) void initializeCloudShare(meetingMaterials.forSharing, accountSession.getAccessToken).catch(() => undefined);
   });
 }
 elements.accessLogoutForm.addEventListener('submit', event => {

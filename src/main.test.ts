@@ -37,6 +37,15 @@ vi.mock('./history/indexedDbMeetingHistoryRepository', async () => {
   } };
 });
 
+const pdfOnlyDecision = '資料案のみ：延期し、タスクを架空担当者に割り当てる。';
+vi.mock('./ui/pdfSummaryText', async (original) => ({
+  ...await original<typeof import('./ui/pdfSummaryText')>(),
+  readPdfSummaryText: async (file: File) => ({
+    text: file.name === 'synthetic-blank.pdf' ? '' : pdfOnlyDecision,
+    partial: false,
+  }),
+}));
+
 const button = (id: string) => document.getElementById(id) as HTMLButtonElement;
 const input = (id: string) => document.getElementById(id) as HTMLInputElement;
 
@@ -404,6 +413,16 @@ it('uses optional meeting context from the home screen for Soniox and both summa
   expect(button('workspace-start-button').textContent?.trim()).toBe('新規会議');
   expect(document.getElementById('meeting-materials')?.hidden).toBe(false);
   expect(fields.hidden).toBe(false);
+  const pdfPicker = input('meeting-files');
+  Object.defineProperty(pdfPicker, 'files', { value: [
+    new File(['%PDF-1.7'], 'synthetic-reference.pdf'),
+    new File(['%PDF-1.7'], 'synthetic-blank.pdf'),
+  ] });
+  pdfPicker.dispatchEvent(new Event('change'));
+  const usePdf = input('meeting-material-use-text');
+  await vi.waitFor(() => expect(usePdf.disabled).toBe(false));
+  expect(usePdf.checked).toBe(false);
+  usePdf.click();
   const agenda = input('meeting-context-agenda');
   const terms = document.querySelector<HTMLTextAreaElement>('#meeting-context-terms')!;
   fields.open = true;
@@ -433,6 +452,7 @@ it('uses optional meeting context from the home screen for Soniox and both summa
     const options = startProvider.mock.lastCall![0];
     expect(createProvider).toHaveBeenLastCalledWith('soniox');
     expect(options.meetingContext).toEqual(context);
+    expect(options).not.toHaveProperty('summaryMaterials');
     options.callbacks?.onTranscript?.({
       sessionId: options.sessionId, segmentId: 'synthetic', sequence: 1, revision: 1,
       text: '合成の発言です。', isFinal: true, language: 'ja-JP', provider: 'soniox', speakerLabel: '話者A',
@@ -452,6 +472,11 @@ it('uses optional meeting context from the home screen for Soniox and both summa
     });
     for (const path of ['/live', '/final']) {
       const body = requestBodies(path).at(-1);
+      if (context && path === '/final') {
+        expect(body.summaryMaterials).toEqual([{ text: pdfOnlyDecision }]);
+        expect(JSON.stringify(body.sentences)).not.toContain(pdfOnlyDecision);
+        expect(JSON.stringify(body)).not.toContain('synthetic-reference.pdf');
+      } else expect(body).not.toHaveProperty('summaryMaterials');
       if (context) expect(body.meetingContext).toEqual(context);
       else expect(body).not.toHaveProperty('meetingContext');
     }

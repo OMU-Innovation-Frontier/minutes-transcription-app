@@ -254,4 +254,10 @@ details[open]:not(.utterance):not(.history-entry__actions):not(.glossary-menu) >
 #meeting-material-list { margin: 0.4rem 0 0; padding: 0; list-style: none; }
 #meeting-material-list li { display: flex; align-items: center; gap: 0.5rem; justify-content: space-between; border-bottom: 1px solid var(--line); font-size: 0.875rem; }
 #meeting-material-list span { min-width: 0; overflow-wrap: anywhere; }
+#meeting-material-list li > div { min-width: 0; padding-block: 0.35rem; }
+#meeting-material-list small { display: block; color: var(--muted); }
+#meeting-material-reference { margin-top: 0.75rem; }
+.meeting-material-opt-in { display: flex; align-items: center; gap: 0.55rem; min-height: 44px; }
+.meeting-material-opt-in input { flex: none; accent-color: var(--accent); }
+
 .material-remove { flex: none; }

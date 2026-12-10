@@ -70,7 +70,7 @@
               <button id="workspace-start-button" class="workspace-icon workspace-start" type="button" aria-label="録音を始める" title="録音を始める"><svg class="" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 12 7-12 7Z"/></svg><span id="workspace-start-label">録音を始める</span></button>
               <section id="meeting-materials" class="meeting-materials" aria-labelledby="meeting-materials-title" hidden>
                 <h2 id="meeting-materials-title">会議資料 <span>（任意）</span></h2>
-                <p>追加した資料はこのページを開いている間だけ表示されます。</p>
+                <p>ファイル本体はアップロードされません。Word・URLは一覧表示のみです。</p>
                 <div id="meeting-file-drop" class="meeting-file-drop">
                   <input id="meeting-files" type="file" accept=".pdf,.doc,.docx" multiple hidden />
                   <button id="meeting-file-picker" class="secondary-button" type="button" aria-describedby="meeting-file-hint">ファイルを選択</button>
@@ -85,6 +85,13 @@
                 </form>
                 <p id="meeting-material-status" role="status"></p>
                 <ul id="meeting-material-list" aria-label="追加した資料" hidden></ul>
+                <div id="meeting-material-reference" hidden>
+                  <label class="meeting-material-opt-in">
+                    <input id="meeting-material-use-text" type="checkbox" aria-describedby="meeting-material-reference-hint" disabled />
+                    <span>PDFの文字を最終要約の用語確認に使う</span>
+                  </label>
+                  <p id="meeting-material-reference-hint">会議開始時に読み取り済みの文字を取り込み、最終要約を作成するときに要約サービスへ送ります。画像やファイル名は送りません。</p>
+                </div>
                 <button id="cloud-share-open" class="secondary-button cloud-share-open" type="button" hidden>資料を共有</button>
                 <button id="cloud-share-manage" class="secondary-button cloud-share-open" type="button" hidden>共有を管理</button>
               </section>

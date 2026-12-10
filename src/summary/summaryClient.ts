@@ -1,3 +1,4 @@
+import type { SummaryMaterial } from '../../shared/summaryMaterials';
 import type { MeetingContext } from '../../shared/meetingContext';
 import { serverHttpUrl } from '../serverLocation';
 import {
@@ -43,8 +44,8 @@ export class SummaryHttpClient {
     return validateLiveMeetingSummary(await this.post('/api/summary/live', { meetingId, previousSummary, newSentences, meetingContext }, expectedProvider));
   }
 
-  async finalize(meetingId: string, liveSummary: LiveMeetingSummary | null, sentences: SummarySentence[], expectedProvider?: SummaryStatus['provider'], meetingContext?: MeetingContext): Promise<FinalMeetingSummary> {
-    return validateFinalMeetingSummary(await this.post('/api/summary/final', { meetingId, liveSummary, sentences, meetingContext }, expectedProvider));
+  async finalize(meetingId: string, liveSummary: LiveMeetingSummary | null, sentences: SummarySentence[], expectedProvider?: SummaryStatus['provider'], meetingContext?: MeetingContext, summaryMaterials?: SummaryMaterial[]): Promise<FinalMeetingSummary> {
+    return validateFinalMeetingSummary(await this.post('/api/summary/final', { meetingId, liveSummary, sentences, meetingContext, summaryMaterials }, expectedProvider));
   }
 
   usage(meetingId: string): Promise<MeetingUsageSummary> {
@@ -113,6 +114,7 @@ export class IncrementalSummaryCoordinator {
     private readonly automatic = true,
     private readonly expectedExternalProvider?: SummaryStatus['provider'],
     private readonly meetingContext?: MeetingContext,
+    private readonly summaryMaterials?: SummaryMaterial[],
   ) {}
 
   async initialize(): Promise<void> {
@@ -198,7 +200,7 @@ export class IncrementalSummaryCoordinator {
     const finalSentences = toUniqueSummarySentences(sentences);
     const operation = (async (): Promise<SummaryFinalizationResult> => {
       try {
-        const result = await this.client.finalize(this.meetingId, liveSummary, finalSentences, this.statusValue.provider, this.meetingContext);
+        const result = await this.client.finalize(this.meetingId, liveSummary, finalSentences, this.statusValue.provider, this.meetingContext, this.summaryMaterials);
         if (!this.isCurrent(generation)) return { status: 'failed', reason: 'stale' };
         this.finalSummary = result;
         this.callbacks.onFinalSummary?.(result);
