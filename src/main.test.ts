@@ -3,17 +3,19 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { StartTranscriptionOptions } from './transcription/types';
 import type { AudioCaptureCallbacks } from './audio/types';
 
-const { startProvider, stopProvider, createProvider } = vi.hoisted(() => ({
+const { startProvider, stopProvider, createProvider, startMicrophone, readPdf } = vi.hoisted(() => ({
   startProvider: vi.fn<(options: StartTranscriptionOptions) => Promise<void>>(async () => undefined),
   stopProvider: vi.fn<() => Promise<void>>(async () => undefined),
   createProvider: vi.fn(),
+  startMicrophone: vi.fn(),
+  readPdf: vi.fn<(file: File) => Promise<{ text: string; partial: boolean }>>(),
 }));
 
 vi.mock('./audio/audioCapture', () => ({
   AudioCapture: class {
     currentMimeType = 'audio/webm';
     constructor(_sink: unknown, private callbacks: AudioCaptureCallbacks) {}
-    async start() { this.callbacks.onStateChange?.('recording'); }
+    async start() { startMicrophone(); this.callbacks.onStateChange?.('recording'); }
     async stop() { this.callbacks.onStateChange?.('idle'); }
   },
 }));
@@ -37,19 +39,22 @@ vi.mock('./history/indexedDbMeetingHistoryRepository', async () => {
   } };
 });
 
-const pdfOnlyDecision = '資料案のみ：延期し、タスクを架空担当者に割り当てる。';
-vi.mock('./ui/pdfSummaryText', async (original) => ({
+const pdfOnlyDecision = 'ミナトリンク ＮＥＢＵＬＡ nebula NEBULA。計画を延期する。';
+vi.mock('./ui/pdfSummaryText', async original => ({
   ...await original<typeof import('./ui/pdfSummaryText')>(),
-  readPdfSummaryText: async (file: File) => ({
-    text: file.name === 'synthetic-blank.pdf' ? '' : pdfOnlyDecision,
-    partial: false,
-  }),
+  readPdfSummaryText: readPdf,
 }));
+vi.mock('./account/accountLogin', () => ({
+  initializeAccountLogin: () => ({ getAccessToken: async () => 'synthetic-session' }),
+}));
+vi.mock('./ui/invitationQr', () => ({ renderInvitationQr: () => true }));
 
 const button = (id: string) => document.getElementById(id) as HTMLButtonElement;
 const input = (id: string) => document.getElementById(id) as HTMLInputElement;
 
 beforeEach(() => {
+  readPdf.mockReset();
+  readPdf.mockImplementation(async file => ({ text: file.name === 'synthetic-blank.pdf' ? '' : pdfOnlyDecision, partial: false }));
   vi.stubEnv('VITE_ACCOUNT_SUPABASE_URL', '');
   vi.stubEnv('VITE_ACCOUNT_SUPABASE_PUBLISHABLE_KEY', '');
 });
@@ -57,6 +62,7 @@ beforeEach(() => {
 afterEach(() => {
   window.dispatchEvent(new Event('pagehide'));
   localStorage.clear();
+  sessionStorage.clear();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
@@ -75,7 +81,7 @@ it('starts either way in one click and saves the title with or without a final s
   expect(button('account-entry').hidden).toBe(true);
   expect(document.getElementById('home-title')?.textContent).toBe('録音ノート');
   expect(button('workspace-start-button').textContent?.trim()).toBe('録音を始める');
-  expect(document.getElementById('meeting-context-fields')?.hidden).toBe(true);
+  expect(document.getElementById('meeting-context-fields')).toBeNull();
   expect(document.getElementById('meeting-materials')?.hidden).toBe(true);
   button('sidebar-collapse-button').click();
   expect(document.getElementById('workspace-sidebar')?.hidden).toBe(true);
@@ -379,12 +385,29 @@ it('displays Soniox speaker text while recording and saves only confirmed turns'
   expect(document.getElementById('interim-text')?.textContent).toBe('');
 });
 
-it('uses optional meeting context from the home screen for Soniox and both summaries only for that meeting', async () => {
+it('waits for PDF preparation and requires an explicit recording start after sharing', async () => {
   vi.resetModules();
   vi.stubGlobal('indexedDB', {});
+  vi.stubEnv('PROD', true);
+  startProvider.mockClear();
+  startMicrophone.mockClear();
+  let sharedTitle = '';
+  let completeRead!: (result: { text: string; partial: boolean }) => void;
+  readPdf.mockImplementationOnce(() => new Promise(resolve => { completeRead = resolve; }));
   const request = vi.fn(async (url: string, init?: RequestInit) => {
     const final = url.endsWith('/final');
     const body = init?.body ? JSON.parse(String(init.body)) : null;
+    if (url === '/auth/session') return Response.json({ expiresAt: Date.now() + 60_000 });
+    if (url === '/api/meeting-share') {
+      if (init?.method === 'HEAD') return new Response(null, { status: 204 });
+      if (new Headers(init?.headers).get('x-meeting-share-action') === 'create') {
+        sharedTitle = body.title;
+        return Response.json({ invitation: 'A'.repeat(43) }, { status: 201 });
+      }
+      const guest = new Headers(init?.headers).get('x-meeting-share') === 'B'.repeat(43);
+      return Response.json({ title: guest ? '参加者として開いた別の会議' : sharedTitle,
+        summary: null, role: guest ? 'guest' : 'owner', materials: [], expiresAt: Date.now() + 60_000 });
+    }
     return Response.json(url.endsWith('/api/transcription/status') ? { sonioxRecordingLimitMs: 600_000 }
       : url.endsWith('/live') ? { version: 1, topic: null, keyPoints: [], decisions: [], actionItems: [], openQuestions: [] }
       : final ? { version: (body.liveSummary?.version ?? 0) + 1, overview: '合成要約', agenda: [], keyPoints: [], decisions: [], unresolvedItems: [], actionItems: [], nextChecks: [] }
@@ -392,6 +415,9 @@ it('uses optional meeting context from the home screen for Soniox and both summa
   });
   vi.stubGlobal('fetch', request);
   document.body.innerHTML = readFileSync('index.html', 'utf8');
+  const dialog = document.querySelector<HTMLDialogElement>('#cloud-share-dialog')!;
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => { dialog.open = false; };
   await import('./main');
   const soniox = document.querySelector<HTMLOptionElement>('#setup-groq-model option[value="soniox"]')!;
   await vi.waitFor(() => expect(soniox.hidden).toBe(false));
@@ -408,50 +434,78 @@ it('uses optional meeting context from the home screen for Soniox and both summa
   expect(modeToggle.textContent?.trim()).toBe('会議ルーム');
   expect(modeToggle.getAttribute('aria-expanded')).toBe('false');
   expect(document.getElementById('sidebar-modes')?.hidden).toBe(true);
-  const fields = document.querySelector<HTMLDetailsElement>('#meeting-context-fields')!;
+  expect(document.getElementById('meeting-context-fields')).toBeNull();
   expect(document.getElementById('home-title')?.textContent).toBe('会議ルーム');
-  expect(button('workspace-start-button').textContent?.trim()).toBe('新規会議');
   expect(document.getElementById('meeting-materials')?.hidden).toBe(false);
-  expect(fields.hidden).toBe(false);
   const pdfPicker = input('meeting-files');
-  Object.defineProperty(pdfPicker, 'files', { value: [
-    new File(['%PDF-1.7'], 'synthetic-reference.pdf'),
-    new File(['%PDF-1.7'], 'synthetic-blank.pdf'),
-  ] });
-  pdfPicker.dispatchEvent(new Event('change'));
+  const selectPdfs = (names: string[]) => {
+    Object.defineProperty(pdfPicker, 'files', { configurable: true, value: names.map(name => Object.assign(new File(['%PDF-1.7'], name), { arrayBuffer: async () => new TextEncoder().encode('%PDF-1.7').buffer })) });
+    pdfPicker.dispatchEvent(new Event('change'));
+  };
+  selectPdfs(['synthetic-reference.pdf']);
   const usePdf = input('meeting-material-use-text');
-  await vi.waitFor(() => expect(usePdf.disabled).toBe(false));
-  expect(usePdf.checked).toBe(false);
-  usePdf.click();
-  const agenda = input('meeting-context-agenda');
-  const terms = document.querySelector<HTMLTextAreaElement>('#meeting-context-terms')!;
-  fields.open = true;
-  startProvider.mockClear();
-  terms.value = Array.from({ length: 11 }, (_, i) => `TEST-${i}`).join('\n');
-  button('workspace-start-button').click();
-  expect(document.documentElement.dataset.appView).toBe('home');
-  expect(document.getElementById('meeting-context-error')?.hidden).toBe(false);
-  expect(startProvider).not.toHaveBeenCalled();
+  const start = button('workspace-start-button');
+  const reading = document.getElementById('meeting-material-reading')!;
+  expect(document.getElementById('meeting-material-use-terms')).toBeNull();
+  expect(start.disabled).toBe(true);
+  expect(reading.hidden).toBe(false);
+  start.click();
+  button('new-meeting-button').dispatchEvent(new MouseEvent('click'));
 
-  const meetingContext = { agenda: '合成の試験計画', terms: ['TEST-X', 'テスト太郎'] };
-  agenda.value = ` ${meetingContext.agenda} `;
-  terms.value = 'TEST-X\n テスト太郎 \n\nTEST-X';
+  const shareForm = document.querySelector<HTMLFormElement>('#cloud-share-create')!;
+  await vi.waitFor(() => expect(button('cloud-share-open').hidden).toBe(false));
+  for (const title of ['共有の旧名', '共有の新しい名前']) {
+    button('cloud-share-open').click();
+    shareForm.querySelector<HTMLInputElement>('[name="title"]')!.value = title;
+    shareForm.querySelector<HTMLButtonElement>('[type="submit"]')!.click();
+    await vi.waitFor(() => {
+      expect(document.getElementById('home-title')?.textContent).toBe(title);
+      expect(button('cloud-share-close').disabled).toBe(false);
+    });
+    expect(input('cloud-share-url').value).toContain('#meeting-invite=');
+    expect(document.getElementById('cloud-share-qr')?.hidden).toBe(false);
+    button('cloud-share-copy').click();
+    await vi.waitFor(() => expect(button('cloud-share-close').disabled).toBe(false));
+    dialog.close();
+    expect(startMicrophone).not.toHaveBeenCalled();
+  }
+  history.replaceState(null, '', '#meeting-invite=' + 'B'.repeat(43));
+  window.dispatchEvent(new HashChangeEvent('hashchange'));
+  await vi.waitFor(() => expect(document.getElementById('cloud-share-title')?.textContent).toBe('参加者として開いた別の会議'));
+  dialog.close();
+  expect(document.getElementById('home-title')?.textContent).toBe('共有の新しい名前');
+  expect(startMicrophone).not.toHaveBeenCalled();
+  expect(start.textContent?.trim()).toBe('録音を開始');
+  expect(start.disabled).toBe(true);
+  completeRead({ text: pdfOnlyDecision, partial: false });
+  await vi.waitFor(() => expect(start.disabled).toBe(false));
+  expect(reading.hidden).toBe(true);
+  expect(startMicrophone).not.toHaveBeenCalled();
+  expect(startProvider).not.toHaveBeenCalled();
+  expect(usePdf.checked).toBe(false);
   const requestBodies = (path: string) => request.mock.calls
     .filter(([url, init]) => url.endsWith(path) && init?.method === 'POST')
     .map(([, init]) => JSON.parse(String(init?.body)));
 
-  for (const context of [meetingContext, undefined]) {
-    if (!context) {
-      expect(agenda.value).toBe('');
-      expect(terms.value).toBe('');
-      agenda.value = ' ';
-      terms.value = '\n ';
+  for (const [index, scenario] of ['readable', 'no new PDF', 'unreadable', 'summary opted in'].entries()) {
+    const withPdf = scenario === 'readable' || scenario === 'summary opted in';
+    if (scenario === 'summary opted in') {
+      selectPdfs(['synthetic-reference.pdf']);
+      await vi.waitFor(() => expect(usePdf.disabled).toBe(false));
+      usePdf.click();
+    }
+    if (scenario === 'unreadable') {
+      selectPdfs(['synthetic-blank.pdf']);
+      await vi.waitFor(() => expect(document.getElementById('meeting-material-list')?.textContent).toContain('画像だけのPDF'));
+      expect(usePdf.disabled).toBe(true);
     }
     button('workspace-start-button').click();
     await vi.waitFor(() => expect(button('end-meeting-button').disabled).toBe(false));
+    expect(startMicrophone).toHaveBeenCalledTimes(index + 1);
+    expect(document.getElementById('meeting-title')?.textContent).toBe(index === 0 ? '共有の新しい名前' : '新規会議');
     const options = startProvider.mock.lastCall![0];
     expect(createProvider).toHaveBeenLastCalledWith('soniox');
-    expect(options.meetingContext).toEqual(context);
+    expect(options.meetingContext).toEqual(withPdf ? { terms: ['ミナトリンク', 'NEBULA'] } : undefined);
     expect(options).not.toHaveProperty('summaryMaterials');
     options.callbacks?.onTranscript?.({
       sessionId: options.sessionId, segmentId: 'synthetic', sequence: 1, revision: 1,
@@ -460,7 +514,7 @@ it('uses optional meeting context from the home screen for Soniox and both summa
     });
     await vi.waitFor(() => expect(button('summarize-now-button').disabled).toBe(false));
     button('summarize-now-button').click();
-    const count = context ? 1 : 2;
+    const count = index + 1;
     await vi.waitFor(() => expect(requestBodies('/live')).toHaveLength(count));
     button('end-meeting-button').click();
     await vi.waitFor(() => expect(button('confirm-end-meeting-with-summary-button').disabled).toBe(false));
@@ -472,16 +526,18 @@ it('uses optional meeting context from the home screen for Soniox and both summa
     });
     for (const path of ['/live', '/final']) {
       const body = requestBodies(path).at(-1);
-      if (context && path === '/final') {
+      if (scenario === 'summary opted in' && path === '/final') {
         expect(body.summaryMaterials).toEqual([{ text: pdfOnlyDecision }]);
         expect(JSON.stringify(body.sentences)).not.toContain(pdfOnlyDecision);
         expect(JSON.stringify(body)).not.toContain('synthetic-reference.pdf');
       } else expect(body).not.toHaveProperty('summaryMaterials');
-      if (context) expect(body.meetingContext).toEqual(context);
-      else expect(body).not.toHaveProperty('meetingContext');
+      expect(body).not.toHaveProperty('meetingContext');
     }
     expect(requestBodies('/live').at(-1).meetingId).toBe(requestBodies('/final').at(-1).meetingId);
+    if (index === 0) expect(document.getElementById('detail-title')?.textContent).toBe('共有の新しい名前');
     button('detail-home-button').click();
   }
+  expect(start.textContent?.trim()).toBe('新規会議');
+  expect(request.mock.calls.some(([, init]) => new Headers(init?.headers).get('x-meeting-share-action') === 'publish')).toBe(false);
   expect(requestBodies('/final')[0].meetingId).not.toBe(requestBodies('/final')[1].meetingId);
 });

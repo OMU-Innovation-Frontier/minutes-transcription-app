@@ -6,11 +6,12 @@ import './styles.css';
 import './ui/workspace.css';
 import { initializeWorkspacePresentation } from './ui/workspacePresentation';
 import type { SummaryMaterial } from '../shared/summaryMaterials';
-import { initializeCloudShare } from './ui/cloudShare';
+import { initializeCloudShare, type CreatedMeetingShare } from './ui/cloudShare';
 import { initializeMeetingMaterials } from './ui/meetingMaterials';
 import { initializeMeetingShareDialog } from './history/meetingShareDialog';
 import type { LiveMeetingSummary, MeetingUsageSummary, SpeakerNameSuggestion } from '../shared/summary';
-import { parseMeetingContext, type MeetingContext } from '../shared/meetingContext';
+import type { MeetingContext } from '../shared/meetingContext';
+import { materialRecognitionTerms } from './meetingSetup/materialRecognitionTerms';
 import type { CorrectionServiceStatus } from '../shared/correction';
 import { AudioCapture } from './audio/audioCapture';
 import type { AudioChunkSink, CaptureState, MicrophoneError } from './audio/types';
@@ -112,14 +113,11 @@ const elements = {
   recordingNoteMode: requiredElement<HTMLButtonElement>('recording-note-mode'),
   meetingRoomMode: requiredElement<HTMLButtonElement>('meeting-room-mode'),
   meetingMaterials: requiredElement<HTMLElement>('meeting-materials'),
+  meetingMaterialReading: requiredElement<HTMLElement>('meeting-material-reading'),
   sidebar: requiredElement<HTMLElement>('workspace-sidebar'),
   sidebarCollapseButton: requiredElement<HTMLButtonElement>('sidebar-collapse-button'),
   sidebarOpenButton: requiredElement<HTMLButtonElement>('sidebar-open-button'),
   homeTitle: requiredElement<HTMLElement>('home-title'),
-  meetingContextFields: requiredElement<HTMLDetailsElement>('meeting-context-fields'),
-  meetingContextAgenda: requiredElement<HTMLInputElement>('meeting-context-agenda'),
-  meetingContextTerms: requiredElement<HTMLTextAreaElement>('meeting-context-terms'),
-  meetingContextError: requiredElement<HTMLElement>('meeting-context-error'),
   meetingSearchInput: requiredElement<HTMLInputElement>('meeting-search-input'),
   historySearchEmpty: requiredElement<HTMLElement>('history-search-empty'),
   summaryToggleButton: requiredElement<HTMLButtonElement>('summary-toggle-button'),
@@ -261,7 +259,9 @@ let sonioxPreview = '';
 let sessionTransition = false;
 let currentSessionId = '';
 let currentMeetingId = '';
-let meetingContext: MeetingContext | undefined;
+let recognitionContext: MeetingContext | undefined;
+let pendingMeetingShare: CreatedMeetingShare | undefined;
+let recordingStartedFromShare = false;
 let summaryMaterials: SummaryMaterial[] | undefined;
 let meetingStartedAt: number | null = null;
 let meetingEndedAt: number | null = null;
@@ -371,7 +371,7 @@ const capture = new AudioCapture(transcriptionSink, {
   onSinkError: (error) => renderBufferWarning(getErrorMessage(error)),
 });
 
-const meetingMaterials = initializeMeetingMaterials(elements.meetingMaterials);
+const meetingMaterials = initializeMeetingMaterials(elements.meetingMaterials, undefined, renderNewMeetingControls);
 elements.historyModeToggle.addEventListener('click', () => setModeMenuOpen(elements.sidebarModes.hidden));
 for (const button of [elements.recordingNoteMode, elements.meetingRoomMode]) {
   button.addEventListener('click', () => {
@@ -401,7 +401,6 @@ document.addEventListener('click', event => {
 });
 
 elements.newMeetingButton.addEventListener('click', beginMeeting);
-elements.meetingContextFields.addEventListener('input', () => { elements.meetingContextError.hidden = true; });
 elements.workspaceStartButton.addEventListener('click', () => {
   if (!appState.meetingStarted || appState.meetingEnded) {
     void beginMeeting();
@@ -518,22 +517,7 @@ window.addEventListener('pagehide', () => {
 
 function beginMeeting(): void {
   if (pageUnloading || sessionTransition || finalSummaryController.retryInProgress || (appState.meetingStarted && !appState.meetingEnded)) return;
-  let context: MeetingContext | undefined;
-  if (meetingRoomMode) {
-    try {
-      context = parseMeetingContext({
-        agenda: elements.meetingContextAgenda.value.trim(),
-        terms: elements.meetingContextTerms.value.split('\n').map((term) => term.trim()).filter(Boolean),
-      });
-    } catch {
-      if (appState.view !== 'home') returnHomeFromDetail();
-      elements.meetingContextFields.open = true;
-      elements.meetingContextError.textContent = '議題は120文字まで、略語・人名は1行に1件、各40文字で合計10件まで入力できます。';
-      elements.meetingContextError.hidden = false;
-      elements.meetingContextError.focus();
-      return;
-    }
-  }
+  if (meetingRoomMode && meetingMaterials.reading) return;
   const requirements = correctionExternalProcessingRequirements();
   const settings = createMeetingSettingsSnapshot({
     ...meetingSetupDraft,
@@ -543,23 +527,23 @@ function beginMeeting(): void {
   setHistoryExpanded(false);
   clearPersistedMeetingDetail();
   resetMeetingData();
-  meetingContext = context;
-  summaryMaterials = meetingRoomMode ? meetingMaterials.consume() : undefined;
-  if (meetingRoomMode) {
-    elements.meetingContextAgenda.value = '';
-    elements.meetingContextTerms.value = '';
-    elements.meetingContextError.hidden = true;
-    elements.meetingContextFields.open = false;
-  }
+  meetingGlossary = parseMeetingGlossary(savedGlossary);
+  const share = meetingRoomMode ? pendingMeetingShare : undefined;
+  pendingMeetingShare = undefined;
+  recordingStartedFromShare = Boolean(share);
+  const referenceTerms = meetingRoomMode && settings.transcriptionProvider === 'soniox'
+    ? meetingMaterials.recognitionTerms(share?.materials) : [];
+  const terms = materialRecognitionTerms(referenceTerms, meetingGlossary);
+  recognitionContext = terms.length ? { terms } : undefined;
+  summaryMaterials = meetingRoomMode ? meetingMaterials.consume(share?.materials) : undefined;
   setSummaryExpanded(false);
   meetingSettingsSnapshot = settings;
   meetingCorrectionRequested = elements.setupCorrectionToggle.checked;
-  meetingGlossary = parseMeetingGlossary(savedGlossary);
   meetingSummaryExternalAllowed = Boolean(settings.liveSummaryEnabled && (settings.summaryProvider === 'openai' || setupSummaryStatus?.apiUsed));
   currentMeetingId = createSessionId();
   meetingStartedAt = null;
   meetingEndedAt = null;
-  meetingTitle = settings.title;
+  meetingTitle = share?.title ?? settings.title;
   elements.meetingTitle.textContent = meetingTitle;
   renderMeetingSettingsSummary(elements.meetingSettingsSummary, settings);
   setAppState(transitionAppView(appState, 'start-meeting'));
@@ -708,7 +692,7 @@ async function startSession(): Promise<void> {
       language: meetingSettingsSnapshot.language as TranscriptionLanguage,
       audioFormat: capture.currentMimeType,
       groqModel: meetingSettingsSnapshot.groqModel,
-      ...(meetingSettingsSnapshot.transcriptionProvider === 'soniox' && meetingContext ? { meetingContext } : {}),
+      ...(meetingSettingsSnapshot.transcriptionProvider === 'soniox' && recognitionContext ? { meetingContext: recognitionContext } : {}),
       callbacks: {
         onStateChange: renderTranscriptionState,
         onReconnectAttempt: (attempt, maxAttempts) => {
@@ -944,7 +928,7 @@ function createSummaryCoordinator(
     onLiveSummary: renderLiveSummary,
     onUsage: renderUsage,
     onError: (error) => renderSummaryWarning(error.message),
-  }, allowExternal, false, expectedProvider, meetingContext, summaryMaterials);
+  }, allowExternal, false, expectedProvider, undefined, summaryMaterials);
 }
 
 function createCorrectionCoordinator(sessionId: string): CorrectionCoordinator {
@@ -1033,11 +1017,19 @@ function renderControls(): void {
   elements.startButton.setAttribute('aria-label', label);
   elements.startButton.title = label;
   elements.endMeetingButton.disabled = sessionTransition || appState.meetingEnded;
-  elements.newMeetingButton.disabled = sessionTransition || finalSummaryController.retryInProgress;
-  elements.workspaceStartButton.disabled = elements.newMeetingButton.disabled;
+  renderNewMeetingControls();
   elements.reconnectButton.disabled = !active || !provider.reconnect
     || !(transcriptionState === 'reconnecting' || transcriptionState === 'degraded' || transcriptionState === 'error');
   elements.finalizeSentenceButton.disabled = !active;
+}
+
+function renderNewMeetingControls(): void {
+  const activeMeeting = appState.meetingStarted && !appState.meetingEnded;
+  const reading = !activeMeeting && meetingRoomMode && meetingMaterials.reading;
+  const disabled = sessionTransition || finalSummaryController.retryInProgress || reading;
+  elements.newMeetingButton.disabled = disabled;
+  elements.workspaceStartButton.disabled = disabled;
+  elements.meetingMaterialReading.hidden = !reading;
 }
 
 function hasSpeakerLabels(id: string): boolean {
@@ -1353,11 +1345,11 @@ function setAppState(next: AppViewState): void {
 }
 
 function renderHomeState(): void {
+  renderNewMeetingControls();
   const active = appState.meetingStarted && !appState.meetingEnded;
   elements.resumeMeetingButton.setAttribute('aria-pressed', String(appState.view === 'meeting'));
   elements.homeActiveMeeting.hidden = !active;
   elements.newMeetingButton.hidden = active;
-  elements.meetingContextFields.hidden = active || !meetingRoomMode;
   const onHome = appState.view === 'home';
   elements.historyModeToggle.hidden = !onHome;
   elements.historyStaticTitle.hidden = onHome;
@@ -1366,9 +1358,10 @@ function renderHomeState(): void {
   elements.recordingNoteMode.setAttribute('aria-pressed', String(!meetingRoomMode));
   elements.meetingRoomMode.setAttribute('aria-pressed', String(meetingRoomMode));
   elements.meetingMaterials.hidden = active || !meetingRoomMode;
-  elements.homeTitle.textContent = active ? '会議を続ける' : meetingRoomMode ? '会議ルーム' : '録音ノート';
+  const share = meetingRoomMode ? pendingMeetingShare : undefined;
+  elements.homeTitle.textContent = active ? '会議を続ける' : share?.title ?? (meetingRoomMode ? '会議ルーム' : '録音ノート');
   elements.homeSettingsButton.hidden = appState.view === 'meeting';
-  const newSessionLabel = meetingRoomMode ? '新規会議' : '録音を始める';
+  const newSessionLabel = share ? '録音を開始' : meetingRoomMode ? '新規会議' : '録音を始める';
   const startLabel = active ? '進行中の会議へ戻る' : newSessionLabel;
   elements.newMeetingButton.setAttribute('aria-label', newSessionLabel);
   elements.workspaceStartButton.setAttribute('aria-label', startLabel);
@@ -1737,7 +1730,7 @@ function suggestMeetingTitle(): string {
   const suggestedTitle = latestLiveSummary?.topic?.trim()
     || transcript.completedSentences.find((sentence) => sentence.displayText.trim())?.displayText
     || transcript.interimDisplayText;
-  const hasDefaultTitle = meetingTitle === meetingSetupDraft.title || meetingTitle === '新しい会議';
+  const hasDefaultTitle = !recordingStartedFromShare && (meetingTitle === meetingSetupDraft.title || meetingTitle === '新しい会議');
   return hasDefaultTitle
     ? suggestedTitle.replace(/\s+/gu, ' ').trim().slice(0, 80) || meetingTitle
     : meetingTitle;
@@ -1993,7 +1986,11 @@ if (import.meta.env.PROD) {
   }).catch(() => undefined).then(account => {
     if (pageUnloading) return;
     const accountSession = initializeAccountLogin(account);
-    if (accountSession) void initializeCloudShare(meetingMaterials.forSharing, accountSession.getAccessToken).catch(() => undefined);
+    if (accountSession) void initializeCloudShare(meetingMaterials.forSharing, accountSession.getAccessToken, (share) => {
+      if (pageUnloading || (appState.meetingStarted && !appState.meetingEnded)) return;
+      pendingMeetingShare = share;
+      renderHomeState();
+    }).catch(() => undefined);
   });
 }
 elements.accessLogoutForm.addEventListener('submit', event => {
