@@ -1,10 +1,13 @@
 import { MAX_SUMMARY_MATERIALS, type SummaryMaterial } from '../../shared/summaryMaterials';
+import { extractMaterialRecognitionTerms } from '../meetingSetup/materialRecognitionTerms';
 import { MAX_REFERENCE_PDF_BYTES, readPdfSummaryText } from './pdfSummaryText';
 
 export type MeetingMaterial = { file: File } | { url: string };
-type Entry = { material: MeetingMaterial; controller?: AbortController; text?: string; note?: HTMLElement; available?: boolean };
+const PDF_READ_TIMEOUT_MS = 10_000;
 
-export function initializeMeetingMaterials(section: HTMLElement, readPdf = readPdfSummaryText) {
+type Entry = { material: MeetingMaterial; controller?: AbortController; text?: string; terms?: string[]; note?: HTMLElement; available?: boolean };
+
+export function initializeMeetingMaterials(section: HTMLElement, readPdf = readPdfSummaryText, onReadingChange?: () => void) {
   const dropZone = section.querySelector<HTMLElement>('#meeting-file-drop')!;
   const picker = section.querySelector<HTMLButtonElement>('#meeting-file-picker')!;
   const files = section.querySelector<HTMLInputElement>('#meeting-files')!;
@@ -14,15 +17,13 @@ export function initializeMeetingMaterials(section: HTMLElement, readPdf = readP
   const list = section.querySelector<HTMLUListElement>('#meeting-material-list')!;
   const reference = section.querySelector<HTMLElement>('#meeting-material-reference')!;
   const optIn = section.querySelector<HTMLInputElement>('#meeting-material-use-text')!;
-  const useTerms = section.querySelector<HTMLInputElement>('#meeting-material-use-terms')!;
   const entries: Entry[] = [];
 
   function updateReference(): void {
     reference.hidden = !entries.some(entry => entry.available);
-    for (const choice of [optIn, useTerms]) {
-      choice.disabled = !entries.some(entry => entry.text);
-      if (choice.disabled) choice.checked = false;
-    }
+    optIn.disabled = !entries.some(entry => entry.text);
+    if (optIn.disabled) optIn.checked = false;
+    onReadingChange?.();
   }
 
   function add(material: MeetingMaterial): void {
@@ -66,14 +67,25 @@ export function initializeMeetingMaterials(section: HTMLElement, readPdf = readP
         const controller = new AbortController();
         entry.controller = controller;
         note.textContent = 'PDFの文字を読み取り中…';
+        const timeout = window.setTimeout(() => {
+          controller.abort();
+          entry.controller = undefined;
+          note.textContent = 'PDFの読み取りが時間内に完了しませんでした。';
+          updateReference();
+        }, PDF_READ_TIMEOUT_MS);
+        controller.signal.addEventListener('abort', () => window.clearTimeout(timeout), { once: true });
         void readPdf(material.file, controller.signal).then(({ text, partial }) => {
           if (controller.signal.aborted) return;
-          if (text) entry.text = text;
+          if (text) {
+            entry.text = text;
+            entry.terms = extractMaterialRecognitionTerms(text);
+          }
           note.textContent = !text ? '文字を読み取れませんでした。画像だけのPDFは使えません。'
             : partial ? '先頭ページの文字の一部を使えます。' : '文字を読み取りました。';
         }).catch(() => {
           if (!controller.signal.aborted) note.textContent = '文字を読み取れませんでした。PDFを確認してください。';
         }).finally(() => {
+          window.clearTimeout(timeout);
           if (!controller.signal.aborted) {
             entry.controller = undefined;
             updateReference();
@@ -128,22 +140,27 @@ export function initializeMeetingMaterials(section: HTMLElement, readPdf = readP
     url.focus();
   });
 
+  function selectedEntries(selection?: readonly MeetingMaterial[]): Entry[] {
+    return selection ? entries.filter(entry => selection.includes(entry.material)) : entries;
+  }
+
   return {
     forSharing: () => entries.map(entry => entry.material),
-    recognitionTexts: () => useTerms.checked ? entries.flatMap(entry => entry.text ? [entry.text] : []) : [],
+    get reading() { return entries.some(entry => entry.controller); },
+    recognitionTerms: (selection?: readonly MeetingMaterial[]) => selectedEntries(selection).flatMap(entry => entry.terms ?? []),
     /** Snapshot only opted-in, ready excerpts. Nothing carries over to a subsequent meeting. */
-    consume(): SummaryMaterial[] | undefined {
-      const excerpts = optIn.checked ? entries.flatMap(entry => entry.text ? [{ text: entry.text }] : []) : [];
+    consume(selection?: readonly MeetingMaterial[]): SummaryMaterial[] | undefined {
+      const excerpts = optIn.checked ? selectedEntries(selection).flatMap(entry => entry.text ? [{ text: entry.text }] : []) : [];
       for (const entry of entries) {
         entry.controller?.abort();
         entry.controller = undefined;
         entry.text = undefined;
+        entry.terms = undefined;
         entry.available = false;
         entry.note?.remove();
         entry.note = undefined;
       }
       optIn.checked = false;
-      useTerms.checked = false;
       status.textContent = '';
       updateReference();
       return excerpts.length ? excerpts : undefined;

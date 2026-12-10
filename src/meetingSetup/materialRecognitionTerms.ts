@@ -4,9 +4,12 @@ import type { GlossaryEntry } from '../../shared/correction';
 // Prefer distinctive terms over complete sentences. The excerpts are already bounded by PDF extraction.
 const candidatePattern = /[\p{Script=Katakana}ー]{3,}|\p{Script=Han}{3,}|[A-Za-z][A-Za-z0-9_-]{2,}/gu;
 
-export function materialRecognitionTerms(texts: readonly string[], glossary: readonly GlossaryEntry[]): string[] {
-  const candidates = texts.flatMap(text => (text.normalize('NFKC').match(candidatePattern) ?? [])
-    .filter(term => term.length <= MEETING_CONTEXT_TERM_LIMIT && (!/^[a-z]/u.test(term) || /[A-Z]/u.test(term))));
+export function extractMaterialRecognitionTerms(text: string): string[] {
+  return (text.normalize('NFKC').match(candidatePattern) ?? [])
+    .filter(term => term.length <= MEETING_CONTEXT_TERM_LIMIT && (!/^[a-z]/u.test(term) || /[A-Z]/u.test(term)));
+}
+
+export function materialRecognitionTerms(candidates: readonly string[], glossary: readonly GlossaryEntry[]): string[] {
   if (!candidates.length) return [];
   const terms = new Map<string, string>();
   for (const value of [...glossary.map(entry => entry.canonical), ...candidates]) {

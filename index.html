@@ -59,6 +59,7 @@
               <button id="workspace-start-button" class="workspace-icon workspace-start" type="button" aria-label="録音を始める" title="録音を始める"><svg class="" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 12 7-12 7Z"/></svg><span id="workspace-start-label">録音を始める</span></button>
               <section id="meeting-materials" class="meeting-materials" aria-labelledby="meeting-materials-title" hidden>
                 <h2 id="meeting-materials-title">会議資料 <span>（任意）</span></h2>
+                <div id="meeting-material-reading" role="status" hidden>資料を読み取り中…</div>
                 <p>ファイル本体はアップロードされません。Word・URLは一覧表示のみです。</p>
                 <div id="meeting-file-drop" class="meeting-file-drop">
                   <input id="meeting-files" type="file" accept=".pdf,.doc,.docx" multiple hidden />
@@ -75,11 +76,7 @@
                 <p id="meeting-material-status" role="status"></p>
                 <ul id="meeting-material-list" aria-label="追加した資料" hidden></ul>
                 <div id="meeting-material-reference" hidden>
-                  <label class="meeting-material-opt-in">
-                    <input id="meeting-material-use-terms" type="checkbox" aria-describedby="meeting-material-terms-hint" disabled />
-                    <span>PDFから用語を拾って文字起こしに使う</span>
-                  </label>
-                  <p id="meeting-material-terms-hint">Soniox 選択時だけ、辞書を優先して短い用語候補を最大10件送ります。文字付きPDFに対応します。画像だけのPDF、Word、URLは対象外です。</p>
+                  <p id="meeting-material-terms-hint">Soniox 選択時は、追加した文字付きPDFの用語を文字起こしのヒントに使います。辞書を優先し、用語を最大10件送ります。</p>
                   <label class="meeting-material-opt-in">
                     <input id="meeting-material-use-text" type="checkbox" aria-describedby="meeting-material-reference-hint" disabled />
                     <span>PDFの文字を最終要約の用語確認に使う</span>

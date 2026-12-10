@@ -6,7 +6,7 @@ import './styles.css';
 import './ui/workspace.css';
 import { initializeWorkspacePresentation } from './ui/workspacePresentation';
 import type { SummaryMaterial } from '../shared/summaryMaterials';
-import { initializeCloudShare } from './ui/cloudShare';
+import { initializeCloudShare, type CreatedMeetingShare } from './ui/cloudShare';
 import { initializeMeetingMaterials } from './ui/meetingMaterials';
 import { initializeMeetingShareDialog } from './history/meetingShareDialog';
 import type { LiveMeetingSummary, MeetingUsageSummary, SpeakerNameSuggestion } from '../shared/summary';
@@ -113,6 +113,7 @@ const elements = {
   recordingNoteMode: requiredElement<HTMLButtonElement>('recording-note-mode'),
   meetingRoomMode: requiredElement<HTMLButtonElement>('meeting-room-mode'),
   meetingMaterials: requiredElement<HTMLElement>('meeting-materials'),
+  meetingMaterialReading: requiredElement<HTMLElement>('meeting-material-reading'),
   sidebar: requiredElement<HTMLElement>('workspace-sidebar'),
   sidebarCollapseButton: requiredElement<HTMLButtonElement>('sidebar-collapse-button'),
   sidebarOpenButton: requiredElement<HTMLButtonElement>('sidebar-open-button'),
@@ -259,6 +260,8 @@ let sessionTransition = false;
 let currentSessionId = '';
 let currentMeetingId = '';
 let recognitionContext: MeetingContext | undefined;
+let pendingMeetingShare: CreatedMeetingShare | undefined;
+let recordingStartedFromShare = false;
 let summaryMaterials: SummaryMaterial[] | undefined;
 let meetingStartedAt: number | null = null;
 let meetingEndedAt: number | null = null;
@@ -368,7 +371,7 @@ const capture = new AudioCapture(transcriptionSink, {
   onSinkError: (error) => renderBufferWarning(getErrorMessage(error)),
 });
 
-const meetingMaterials = initializeMeetingMaterials(elements.meetingMaterials);
+const meetingMaterials = initializeMeetingMaterials(elements.meetingMaterials, undefined, renderNewMeetingControls);
 elements.historyModeToggle.addEventListener('click', () => setModeMenuOpen(elements.sidebarModes.hidden));
 for (const button of [elements.recordingNoteMode, elements.meetingRoomMode]) {
   button.addEventListener('click', () => {
@@ -514,6 +517,7 @@ window.addEventListener('pagehide', () => {
 
 function beginMeeting(): void {
   if (pageUnloading || sessionTransition || finalSummaryController.retryInProgress || (appState.meetingStarted && !appState.meetingEnded)) return;
+  if (meetingRoomMode && meetingMaterials.reading) return;
   const requirements = correctionExternalProcessingRequirements();
   const settings = createMeetingSettingsSnapshot({
     ...meetingSetupDraft,
@@ -524,11 +528,14 @@ function beginMeeting(): void {
   clearPersistedMeetingDetail();
   resetMeetingData();
   meetingGlossary = parseMeetingGlossary(savedGlossary);
-  const referenceTexts = meetingRoomMode && settings.transcriptionProvider === 'soniox'
-    ? meetingMaterials.recognitionTexts() : [];
-  const terms = materialRecognitionTerms(referenceTexts, meetingGlossary);
+  const share = meetingRoomMode ? pendingMeetingShare : undefined;
+  pendingMeetingShare = undefined;
+  recordingStartedFromShare = Boolean(share);
+  const referenceTerms = meetingRoomMode && settings.transcriptionProvider === 'soniox'
+    ? meetingMaterials.recognitionTerms(share?.materials) : [];
+  const terms = materialRecognitionTerms(referenceTerms, meetingGlossary);
   recognitionContext = terms.length ? { terms } : undefined;
-  summaryMaterials = meetingRoomMode ? meetingMaterials.consume() : undefined;
+  summaryMaterials = meetingRoomMode ? meetingMaterials.consume(share?.materials) : undefined;
   setSummaryExpanded(false);
   meetingSettingsSnapshot = settings;
   meetingCorrectionRequested = elements.setupCorrectionToggle.checked;
@@ -536,7 +543,7 @@ function beginMeeting(): void {
   currentMeetingId = createSessionId();
   meetingStartedAt = null;
   meetingEndedAt = null;
-  meetingTitle = settings.title;
+  meetingTitle = share?.title ?? settings.title;
   elements.meetingTitle.textContent = meetingTitle;
   renderMeetingSettingsSummary(elements.meetingSettingsSummary, settings);
   setAppState(transitionAppView(appState, 'start-meeting'));
@@ -1010,11 +1017,19 @@ function renderControls(): void {
   elements.startButton.setAttribute('aria-label', label);
   elements.startButton.title = label;
   elements.endMeetingButton.disabled = sessionTransition || appState.meetingEnded;
-  elements.newMeetingButton.disabled = sessionTransition || finalSummaryController.retryInProgress;
-  elements.workspaceStartButton.disabled = elements.newMeetingButton.disabled;
+  renderNewMeetingControls();
   elements.reconnectButton.disabled = !active || !provider.reconnect
     || !(transcriptionState === 'reconnecting' || transcriptionState === 'degraded' || transcriptionState === 'error');
   elements.finalizeSentenceButton.disabled = !active;
+}
+
+function renderNewMeetingControls(): void {
+  const activeMeeting = appState.meetingStarted && !appState.meetingEnded;
+  const reading = !activeMeeting && meetingRoomMode && meetingMaterials.reading;
+  const disabled = sessionTransition || finalSummaryController.retryInProgress || reading;
+  elements.newMeetingButton.disabled = disabled;
+  elements.workspaceStartButton.disabled = disabled;
+  elements.meetingMaterialReading.hidden = !reading;
 }
 
 function hasSpeakerLabels(id: string): boolean {
@@ -1330,6 +1345,7 @@ function setAppState(next: AppViewState): void {
 }
 
 function renderHomeState(): void {
+  renderNewMeetingControls();
   const active = appState.meetingStarted && !appState.meetingEnded;
   elements.resumeMeetingButton.setAttribute('aria-pressed', String(appState.view === 'meeting'));
   elements.homeActiveMeeting.hidden = !active;
@@ -1342,9 +1358,10 @@ function renderHomeState(): void {
   elements.recordingNoteMode.setAttribute('aria-pressed', String(!meetingRoomMode));
   elements.meetingRoomMode.setAttribute('aria-pressed', String(meetingRoomMode));
   elements.meetingMaterials.hidden = active || !meetingRoomMode;
-  elements.homeTitle.textContent = active ? '会議を続ける' : meetingRoomMode ? '会議ルーム' : '録音ノート';
+  const share = meetingRoomMode ? pendingMeetingShare : undefined;
+  elements.homeTitle.textContent = active ? '会議を続ける' : share?.title ?? (meetingRoomMode ? '会議ルーム' : '録音ノート');
   elements.homeSettingsButton.hidden = appState.view === 'meeting';
-  const newSessionLabel = meetingRoomMode ? '新規会議' : '録音を始める';
+  const newSessionLabel = share ? '録音を開始' : meetingRoomMode ? '新規会議' : '録音を始める';
   const startLabel = active ? '進行中の会議へ戻る' : newSessionLabel;
   elements.newMeetingButton.setAttribute('aria-label', newSessionLabel);
   elements.workspaceStartButton.setAttribute('aria-label', startLabel);
@@ -1713,7 +1730,7 @@ function suggestMeetingTitle(): string {
   const suggestedTitle = latestLiveSummary?.topic?.trim()
     || transcript.completedSentences.find((sentence) => sentence.displayText.trim())?.displayText
     || transcript.interimDisplayText;
-  const hasDefaultTitle = meetingTitle === meetingSetupDraft.title || meetingTitle === '新しい会議';
+  const hasDefaultTitle = !recordingStartedFromShare && (meetingTitle === meetingSetupDraft.title || meetingTitle === '新しい会議');
   return hasDefaultTitle
     ? suggestedTitle.replace(/\s+/gu, ' ').trim().slice(0, 80) || meetingTitle
     : meetingTitle;
@@ -1969,7 +1986,11 @@ if (import.meta.env.PROD) {
   }).catch(() => undefined).then(account => {
     if (pageUnloading) return;
     const accountSession = initializeAccountLogin(account);
-    if (accountSession) void initializeCloudShare(meetingMaterials.forSharing, accountSession.getAccessToken).catch(() => undefined);
+    if (accountSession) void initializeCloudShare(meetingMaterials.forSharing, accountSession.getAccessToken, (share) => {
+      if (pageUnloading || (appState.meetingStarted && !appState.meetingEnded)) return;
+      pendingMeetingShare = share;
+      renderHomeState();
+    }).catch(() => undefined);
   });
 }
 elements.accessLogoutForm.addEventListener('submit', event => {

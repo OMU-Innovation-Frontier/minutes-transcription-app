@@ -2,36 +2,33 @@ import { describe, expect, it, vi } from 'vitest';
 import { initializeMeetingMaterials } from './meetingMaterials';
 import shell from '../../index.html?raw';
 
-function setup(read = vi.fn().mockResolvedValue({ text: '架空の議題「製品A」', partial: false })) {
+function setup(read = vi.fn().mockResolvedValue({ text: 'ミナトリンク', partial: false })) {
   const doc = new DOMParser().parseFromString(shell, 'text/html');
   const section = doc.querySelector<HTMLElement>('#meeting-materials')!;
   const input = section.querySelector<HTMLInputElement>('#meeting-files')!;
   const optIn = section.querySelector<HTMLInputElement>('#meeting-material-use-text')!;
-  const useTerms = section.querySelector<HTMLInputElement>('#meeting-material-use-terms')!;
   const state = initializeMeetingMaterials(section, read);
   const add = (name: string) => {
     Object.defineProperty(input, 'files', { configurable: true, value: [new File(['abc'], name)] });
     input.dispatchEvent(new Event('change'));
   };
-  return { optIn, useTerms, section, state, add, read };
+  return { optIn, section, state, add, read };
 }
 
 describe('meeting material consent', () => {
   it('requires explicit opt-in and clears excerpts without changing the existing sharing list', async () => {
-    const { optIn, useTerms, section, state, add } = setup();
+    const { optIn, section, state, add } = setup();
     add('private-filename.pdf');
     expect(optIn.disabled).toBe(true);
     await vi.waitFor(() => expect(optIn.disabled).toBe(false));
     expect(optIn.checked).toBe(false);
-    expect(state.recognitionTexts()).toEqual([]);
-    useTerms.checked = true;
-    expect(state.recognitionTexts()).toEqual(['架空の議題「製品A」']);
+    expect(state.recognitionTerms()).toEqual(['ミナトリンク']);
     expect(state.consume()).toBeUndefined();
-    expect(state.recognitionTexts()).toEqual([]);
+    expect(state.recognitionTerms()).toEqual([]);
     add('private-filename.pdf');
     await vi.waitFor(() => expect(optIn.disabled).toBe(false));
     optIn.checked = true;
-    expect(state.consume()).toEqual([{ text: '架空の議題「製品A」' }]);
+    expect(state.consume()).toEqual([{ text: 'ミナトリンク' }]);
     expect(state.consume()).toBeUndefined();
     expect(section.querySelector('#meeting-material-list')!.children).toHaveLength(2);
     expect(state.forSharing().map(material => Object.keys(material))).toEqual([['file'], ['file']]);
@@ -50,17 +47,37 @@ describe('meeting material consent', () => {
     expect(state.consume()).toBeUndefined();
   });
 
-  it('cancels a pending PDF when the meeting starts and ignores its late text', async () => {
+  it('cancels a removed PDF and ignores its late text', async () => {
     let finish!: (v: { text: string; partial: boolean }) => void;
     const read = vi.fn(() => new Promise<{ text: string; partial: boolean }>(resolve => { finish = resolve; }));
-    const { optIn, useTerms, state, add } = setup(read);
+    const { optIn, section, state, add } = setup(read);
     add('pending.pdf');
-    expect(useTerms.disabled).toBe(true);
-    expect(state.recognitionTexts()).toEqual([]);
-    expect(state.consume()).toBeUndefined();
-    finish({ text: 'Do not reuse this text', partial: false });
+    expect(state.reading).toBe(true);
+    expect(state.recognitionTerms()).toEqual([]);
+    section.querySelector<HTMLButtonElement>('[aria-label="pending.pdfを取り消す"]')!.click();
+    expect(state.reading).toBe(false);
+    finish({ text: 'ミナトリンク', partial: false });
     await Promise.resolve();
+    expect(state.recognitionTerms()).toEqual([]);
     expect(optIn.disabled).toBe(true);
     expect(state.consume()).toBeUndefined();
   });
+});
+
+it('releases a stalled reader after the deadline and ignores expired results', async () => {
+  vi.useFakeTimers();
+  try {
+    let finish!: (result: { text: string; partial: boolean }) => void;
+    const { add, section, state } = setup(vi.fn(() => new Promise(resolve => { finish = resolve; })));
+    add('stalled.pdf');
+    expect(state.reading).toBe(true);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(state.reading).toBe(false);
+    expect(section.textContent).toContain('時間内に完了しませんでした');
+    finish({ text: 'ミナトリンク', partial: false });
+    await Promise.resolve();
+    expect(state.recognitionTerms()).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -11,21 +11,21 @@ export async function readPdfSummaryText(
 ): Promise<{ text: string; partial: boolean }> {
   if (!file.size || file.size > MAX_REFERENCE_PDF_BYTES) throw new Error('unsupported file size');
   const { getDocument, GlobalWorkerOptions } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  signal.throwIfAborted();
   GlobalWorkerOptions.workerSrc = workerUrl;
   let task: PDFDocumentLoadingTask | undefined;
-  const active = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
   let destroying: Promise<void> | undefined;
   const cancel = () => { destroying ??= task?.destroy().catch(() => undefined); };
-  active.addEventListener('abort', cancel, { once: true });
+  signal.addEventListener('abort', cancel, { once: true });
   try {
     const data = new Uint8Array(await file.arrayBuffer());
-    active.throwIfAborted();
+    signal.throwIfAborted();
     task = getDocument({ data, stopAtErrors: true, disableFontFace: true, useWorkerFetch: false, enableXfa: false });
     const pdf = await task.promise;
     let output = '';
     let partial = pdf.numPages > MAX_REFERENCE_PAGES;
     for (let number = 1; number <= Math.min(pdf.numPages, MAX_REFERENCE_PAGES); number += 1) {
-      active.throwIfAborted();
+      signal.throwIfAborted();
       const page = await pdf.getPage(number);
       try {
         const content = await page.getTextContent();
@@ -47,7 +47,7 @@ export async function readPdfSummaryText(
     const text = output.slice(0, MAX_SUMMARY_MATERIAL_CHARS).replace(/[\uD800-\uDBFF]$/, '').trim();
     return { text, partial };
   } finally {
-    active.removeEventListener('abort', cancel);
+    signal.removeEventListener('abort', cancel);
     cancel();
     await destroying;
   }

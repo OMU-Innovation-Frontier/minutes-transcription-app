@@ -8,9 +8,15 @@ const MAX_BYTES = 5 * 1024 * 1024;
 const TOKEN = /^[A-Za-z0-9_-]{43}$/u;
 type Action = 'create' | 'view' | 'download' | 'publish' | 'revoke';
 
+export interface CreatedMeetingShare {
+  title: string;
+  materials: readonly MeetingMaterial[];
+}
+
 export async function initializeCloudShare(
   selectedMaterials: () => readonly MeetingMaterial[],
   getAccessToken: () => Promise<string | undefined>,
+  onOwnerShareChange?: (share: CreatedMeetingShare | undefined) => void,
 ): Promise<void> {
   const pending = keepMeetingInvitation();
   if ((await fetch(PATH, { method: 'HEAD', cache: 'no-store' })).status !== 204) return;
@@ -206,13 +212,15 @@ export async function initializeCloudShare(
       if (!materials) { status.textContent = '資料を読み込めませんでした。ファイルを選び直してください。'; return; }
       const recipient = String(fields.get('recipient') ?? '').trim();
       const target = recipient ? { audience: 'account', recipient } : { audience: 'link' };
-      const response = await request('create', { title: fields.get('title'), ...target, materials }).catch(() => null);
+      const title = String(fields.get('title') ?? '').trim();
+      const response = await request('create', { title, ...target, materials }).catch(() => null);
       if (!response) { status.textContent = '共有サーバーに接続できませんでした。通信状況を確認してください。'; return; }
       if (!response.ok) { failure(response); return; }
       const result = await response.json() as { invitation: string };
       if (!TOKEN.test(result.invitation)) throw new Error('Invalid invitation');
       invitation = result.invitation;
       saveOwnerInvite(invitation);
+      onOwnerShareChange?.({ title, materials: selection });
       selection = [];
       create.reset();
       await load();
@@ -235,7 +243,10 @@ export async function initializeCloudShare(
   element('cloud-share-revoke').addEventListener('click', () => void run(async () => {
     const response = await request('revoke');
     if (!response.ok) { failure(response); return; }
-    if (invitation === ownInvite) saveOwnerInvite('');
+    if (invitation === ownInvite) {
+      saveOwnerInvite('');
+      onOwnerShareChange?.(undefined);
+    }
     invitation = '';
     link.value = '';
     view.hidden = true;
