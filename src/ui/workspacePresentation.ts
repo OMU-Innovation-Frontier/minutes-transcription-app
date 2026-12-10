@@ -57,7 +57,8 @@ function iconFor(button: HTMLButtonElement, label: string): Icon {
 }
 
 export function decorateWorkspaceButton(button: HTMLButtonElement): void {
-  if (button.closest('.choice-group, .settings-glossary') || button.classList.contains('history-entry__surface')) return;
+  if (button.closest('.choice-group, .settings-glossary, .sidebar-modes, .meeting-materials, #account-dialog, .history-entry__menu')
+    || button.matches('#account-entry, #history-mode-toggle, .history-entry__surface')) return;
   const text = button.textContent?.trim() ?? '';
   const label = button.getAttribute('aria-label') || text || button.title;
   if (!label) return;
@@ -87,6 +88,18 @@ export function initializeWorkspacePresentation(): () => void {
     tooltip.style.left = `${Math.max(8, Math.min(window.innerWidth - tooltip.offsetWidth - 8, rect.left + rect.width / 2 - tooltip.offsetWidth / 2))}px`;
     tooltip.style.top = `${rect.top > tooltip.offsetHeight + 16 ? rect.top - tooltip.offsetHeight - 8 : rect.bottom + 8}px`;
   };
+  document.addEventListener('toggle', event => {
+    const disclosure = event.target;
+    if (!(disclosure instanceof HTMLDetailsElement) || !disclosure.open) return;
+    const panel = disclosure.querySelector<HTMLElement>(':scope > :is(.history-entry__menu, .glossary-menu__panel)');
+    const list = disclosure.closest('.meeting-history, .glossary-list');
+    if (!panel || !list) return;
+    const trigger = disclosure.getBoundingClientRect();
+    const bounds = list.getBoundingClientRect();
+    const below = Math.min(bounds.bottom, window.innerHeight) - trigger.bottom;
+    const above = trigger.top - Math.max(bounds.top, 0);
+    disclosure.toggleAttribute('data-opens-up', below < panel.offsetHeight && above > below);
+  }, { ...options, capture: true });
   document.addEventListener('pointerover', showTooltip, options);
   document.addEventListener('focusin', showTooltip, options);
   for (const type of ['pointerout', 'focusout', 'click', 'keydown']) document.addEventListener(type, hideTooltip, options);

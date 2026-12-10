@@ -1,3 +1,4 @@
+import { ACCOUNT_CALLBACK_PATH, ACCOUNT_CALLBACK_SCRIPT, ACCOUNT_LOGIN_SCRIPT, accountProjectOrigin, isAccountPublishableKey } from '../../shared/accountOAuth.js';
 import { MEETING_RECORDING_LIMIT_MS, SONIX_RECORDING_LIMIT_MS } from '../../shared/sonix.js';
 import { SummaryProviderError } from './summary/summaryProviderCommon.js';
 import { loadAccessConfig, type AccessConfig } from './access/config.js';
@@ -52,6 +53,11 @@ export function createTranscriptionApplication(options: TranscriptionApplication
   const privateRegistries = new Map<string, TranscriptionSessionRegistry>();
   const socketSessions = new Map<RecordingSocket, AccessSession>();
   const textEnvironment = options.textModelEnvironment ?? process.env;
+  const accountPublishableKey = textEnvironment.VITE_ACCOUNT_SUPABASE_PUBLISHABLE_KEY?.trim() ?? '';
+  const accountOrigin = isAccountPublishableKey(accountPublishableKey)
+    ? accountProjectOrigin(textEnvironment.VITE_ACCOUNT_SUPABASE_URL?.trim() ?? '')
+    : undefined;
+  const accessAccount = accountOrigin ? { origin: accountOrigin, publishableKey: accountPublishableKey } : undefined;
   const summaryConfig = options.summaryConfig ?? loadSummaryConfig(textEnvironment);
   const correctionConfig = options.correctionConfig ?? loadCorrectionConfig(textEnvironment);
   const usageStore = new ApiUsageStore(summaryConfig.usageFile);
@@ -81,7 +87,7 @@ export function createTranscriptionApplication(options: TranscriptionApplication
   };
   async function handleRequest(request: IncomingMessage, response: import('node:http').ServerResponse): Promise<void> {
     const route = new URL(request.url ?? '/', 'http://localhost');
-    if (access) securityHeaders(response);
+    if (access) securityHeaders(response, accountOrigin);
     let principal: AccessSession | null = null;
     if (access) {
       if (request.method === 'GET' && route.pathname === '/health') {
@@ -89,11 +95,26 @@ export function createTranscriptionApplication(options: TranscriptionApplication
         response.setHeader('x-minutes-recording-limit-seconds', String(access.config.recordingMs / 1_000));
         sendJson(response, 200, { status: 'ok' }); return;
       }
-      if (request.method === 'GET' && route.pathname === '/auth/login') { loginPage(response); return; }
-      if (request.method === 'POST' && route.pathname === '/auth/login') { await handleLogin(request, response, access, httpOptions.loginAddress?.(request)); return; }
+      if (request.method === 'GET' && route.pathname === '/auth/login') {
+        if (access.authenticate(request)) response.writeHead(303, { location: '/' }).end();
+        else loginPage(response, 200, accessAccount);
+        return;
+      }
+      if (request.method === 'POST' && route.pathname === '/auth/login') {
+        await handleLogin(request, response, access, httpOptions.loginAddress?.(request), accessAccount);
+        return;
+      }
+      // Only the account browser entry and OAuth handoff assets are public before room admission.
+      if (accountOrigin && request.method === 'GET'
+        && [ACCOUNT_CALLBACK_PATH, ACCOUNT_CALLBACK_SCRIPT, ACCOUNT_LOGIN_SCRIPT].includes(route.pathname)) {
+        response.setHeader('referrer-policy', 'no-referrer');
+        if (httpOptions.serveAsset) await httpOptions.serveAsset(request, response, route.pathname);
+        else await serveApp(request, response, access.config.staticDirectory, route.pathname);
+        return;
+      }
       principal = access.authenticate(request);
       if (!principal) {
-        if (request.method === 'GET' && route.pathname === '/') loginPage(response);
+        if (request.method === 'GET' && route.pathname === '/') loginPage(response, 200, accessAccount);
         else sendJson(response, 401, { code: 'access_required', message: 'ページを開き直して合言葉を入力してください。' });
         return;
       }
@@ -103,7 +124,7 @@ export function createTranscriptionApplication(options: TranscriptionApplication
         response.setHeader('set-cookie', access.cookie('', 0));
         response.writeHead(303, { location: '/' }); response.end(); return;
       }
-      if (request.method === 'GET' && route.pathname === '/auth/session') { sendJson(response, 200, { expiresAt: principal.expiresAt }); return; }
+      if (request.method === 'GET' && route.pathname === '/auth/session') { sendJson(response, 200, { expiresAt: principal.expiresAt, account: accessAccount }); return; }
     }
     const origin = request.headers.origin;
     if (origin && (access ? origin === access.config.origin : config.allowedOrigins.has(origin))) {

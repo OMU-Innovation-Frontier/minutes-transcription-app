@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { StartTranscriptionOptions } from './transcription/types';
 import type { AudioCaptureCallbacks } from './audio/types';
 
@@ -40,10 +40,16 @@ vi.mock('./history/indexedDbMeetingHistoryRepository', async () => {
 const button = (id: string) => document.getElementById(id) as HTMLButtonElement;
 const input = (id: string) => document.getElementById(id) as HTMLInputElement;
 
+beforeEach(() => {
+  vi.stubEnv('VITE_ACCOUNT_SUPABASE_URL', '');
+  vi.stubEnv('VITE_ACCOUNT_SUPABASE_PUBLISHABLE_KEY', '');
+});
+
 afterEach(() => {
   window.dispatchEvent(new Event('pagehide'));
   localStorage.clear();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 it('starts either way in one click and saves the title with or without a final summary', async () => {
@@ -57,6 +63,11 @@ it('starts either way in one click and saves the title with or without a final s
   document.body.innerHTML = readFileSync('index.html', 'utf8');
   await import('./main');
   startProvider.mockClear();
+  expect(button('account-entry').hidden).toBe(true);
+  expect(document.getElementById('home-title')?.textContent).toBe('録音ノート');
+  expect(button('workspace-start-button').textContent?.trim()).toBe('録音を始める');
+  expect(document.getElementById('meeting-context-fields')?.hidden).toBe(true);
+  expect(document.getElementById('meeting-materials')?.hidden).toBe(true);
   button('sidebar-collapse-button').click();
   expect(document.getElementById('workspace-sidebar')?.hidden).toBe(true);
   expect(document.activeElement).toBe(button('sidebar-open-button'));
@@ -146,7 +157,7 @@ it('starts either way in one click and saves the title with or without a final s
   await vi.waitFor(() => expect(button('detail-view-transcript').getAttribute('aria-pressed')).toBe('true'));
   expect(document.getElementById('detail-summary-section')?.hidden).toBe(true);
   const rename = [...document.querySelectorAll<HTMLButtonElement>('.history-entry__menu button')]
-    .find((action) => action.textContent === '名前を変更' && action.closest('li')?.contains(firstMeeting()));
+    .find((action) => action.textContent === '編集' && action.closest('li')?.contains(firstMeeting()));
   expect(rename).toBeDefined();
   rename?.click();
   expect(input('rename-meeting-history-input').value).toBe('First synthetic meeting');
@@ -380,7 +391,19 @@ it('uses optional meeting context from the home screen for Soniox and both summa
   soniox.parentElement?.dispatchEvent(new Event('change'));
   button('settings-close-button').click();
 
+  const modeToggle = button('history-mode-toggle');
+  modeToggle.click();
+  expect(modeToggle.getAttribute('aria-expanded')).toBe('true');
+  expect(document.getElementById('sidebar-modes')?.hidden).toBe(false);
+  button('meeting-room-mode').click();
+  expect(modeToggle.textContent?.trim()).toBe('会議ルーム');
+  expect(modeToggle.getAttribute('aria-expanded')).toBe('false');
+  expect(document.getElementById('sidebar-modes')?.hidden).toBe(true);
   const fields = document.querySelector<HTMLDetailsElement>('#meeting-context-fields')!;
+  expect(document.getElementById('home-title')?.textContent).toBe('会議ルーム');
+  expect(button('workspace-start-button').textContent?.trim()).toBe('新規会議');
+  expect(document.getElementById('meeting-materials')?.hidden).toBe(false);
+  expect(fields.hidden).toBe(false);
   const agenda = input('meeting-context-agenda');
   const terms = document.querySelector<HTMLTextAreaElement>('#meeting-context-terms')!;
   fields.open = true;

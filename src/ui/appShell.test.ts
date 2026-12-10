@@ -19,7 +19,7 @@ describe('application shell markup', () => {
   });
 
   it('offers the primary new meeting action', () => {
-    expect(document.querySelector<HTMLButtonElement>('#new-meeting-button')?.getAttribute('aria-label')).toBe('新規会議');
+    expect(document.querySelector<HTMLButtonElement>('#new-meeting-button')?.getAttribute('aria-label')).toBe('録音を始める');
     expect(document.querySelector('#home-view #workspace-start-button svg')).not.toBeNull();
     expect(document.querySelector('#meeting-search-input')?.getAttribute('type')).toBe('search');
   });

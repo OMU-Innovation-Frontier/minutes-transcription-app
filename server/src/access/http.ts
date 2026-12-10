@@ -4,24 +4,78 @@ import { realpath, stat } from 'node:fs/promises';
 import { resolve, sep, extname } from 'node:path';
 import { LimitedAccess } from './limitedAccess.js';
 import { AccessError } from './quotaStore.js';
+import { ACCOUNT_LOGIN_SCRIPT, GOOGLE_PROFILE_IMAGE_ORIGINS } from '../../../shared/accountOAuth.js';
 
-export function securityHeaders(response: ServerResponse): void {
+export function securityHeaders(response: ServerResponse, accountOrigin?: string): void {
   response.setHeader('cache-control', 'no-store');
   response.setHeader('x-content-type-options', 'nosniff');
   // no-referrer makes native form POSTs send Origin: null, breaking strict login/logout checks.
   // Preserve same-origin form metadata while suppressing referrers to external sites.
   response.setHeader('referrer-policy', 'same-origin');
   response.setHeader('x-frame-options', 'DENY');
-  response.setHeader('content-security-policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+  const accountImages = accountOrigin ? ' ' + GOOGLE_PROFILE_IMAGE_ORIGINS.join(' ') : '';
+  response.setHeader('content-security-policy', `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:${accountImages}; font-src 'self' data:; connect-src 'self'${accountOrigin ? ' ' + accountOrigin : ''}; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`);
 }
 
-export function loginPage(response: ServerResponse, status = 200): void {
+interface AccessAccountSettings {
+  origin: string;
+  publishableKey: string;
+}
+
+export function loginPage(response: ServerResponse, status = 200, account?: AccessAccountSettings): void {
   const message = status === 401 ? '合言葉を確認してください。' : status === 429 ? '時間をおいてから再試行してください。' : '';
   response.writeHead(status, { 'content-type': 'text/html; charset=utf-8' });
-  response.end(`<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Minutesへの入室</title><style>body{font-family:system-ui,sans-serif;margin:0;background:#fff;color:#151515}main{max-width:28rem;margin:10vh auto;padding:1.5rem}label{display:block;margin:1rem 0}input,button{box-sizing:border-box;width:100%;min-height:48px;padding:.75rem;font:inherit}button{background:#145dce;color:white;border:0;cursor:pointer}:focus-visible{outline:3px solid #145dce;outline-offset:3px}p{line-height:1.7}</style></head><body><main><h1>Minutesへの入室</h1><p>サークルの合言葉を入力してください。APIキーは入力しません。</p><p role="alert">${message}</p><form method="post" action="/auth/login"><label for="passphrase">合言葉</label><input id="passphrase" name="passphrase" type="password" autocomplete="current-password" required maxlength="256"><button type="submit">入室する</button></form></main></body></html>`);
+  // Both values have passed the account settings allowlist before reaching this page.
+  const google = account ? `
+    <section id="access-google" aria-labelledby="google-title" data-project-url="${account.origin}" data-publishable-key="${account.publishableKey}">
+      <h2 id="google-title">Google アカウント</h2>
+      <p>Googleでログインした後も、入室には合言葉が必要です。</p>
+      <p id="account-status" role="status"></p>
+      <p id="account-message" role="alert"></p>
+      <button id="account-sign-in" class="google-button" type="button" disabled>Googleでログイン</button>
+      <button id="account-sign-out" class="google-button" type="button" hidden>Googleからログアウト</button>
+    </section>
+    <script type="module" src="${ACCOUNT_LOGIN_SCRIPT}"></script>` : '';
+  response.end(`<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Minutesへの入室</title>
+  <style>
+    :root{--ink:#172033;--muted:#495773;--surface:#fff;--page:#f4f6fa;--line:#cbd2de;--accent:#145dce;--hover:#edf4ff;--alert:#952c25}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--page);color:var(--ink);font:1rem/1.6 system-ui,sans-serif}
+    main{width:min(29rem,calc(100% - 2rem));margin:clamp(1rem,9vh,5rem) auto;padding:clamp(1rem,5vw,2rem);border:1px solid var(--line);border-radius:1rem;background:var(--surface)}
+    h1,h2,p{margin:0}h1{margin-block-end:1.25rem;font-size:1.6rem}h2{font-size:1rem}
+    p{margin-block:.45rem;color:var(--muted)}p:empty{display:none}p[role="alert"]{color:var(--alert)}
+    section{margin-block-end:1.25rem;padding-block-end:1.25rem;border-block-end:1px solid var(--line)}
+    form{display:grid;gap:.65rem}label{font-weight:650}
+    input,button{width:100%;min-height:48px;padding:.65rem .85rem;border-radius:.65rem;font:inherit}
+    input{border:1px solid var(--muted);background:var(--surface);color:var(--ink)}
+    button{border:1px solid transparent;background:var(--accent);color:var(--surface);font-weight:650;cursor:pointer}
+    button:disabled{opacity:.65;cursor:default}
+    .google-button{margin-block-start:.5rem;border-color:var(--muted);background:var(--surface);color:var(--ink)}
+    .google-button:hover:not(:disabled){background:var(--hover)}
+    :focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Minutesへの入室</h1>
+    ${google}
+    <form method="post" action="/auth/login">
+      <label for="passphrase">サークルの合言葉</label>
+      <p id="passphrase-error" role="alert">${message}</p>
+      <input id="passphrase" name="passphrase" type="password" autocomplete="current-password" required maxlength="256" aria-describedby="passphrase-error">
+      <button type="submit">入室する</button>
+    </form>
+  </main>
+</body>
+</html>`);
 }
 
-export async function handleLogin(request: IncomingMessage, response: ServerResponse, gate: LimitedAccess, clientAddress?: string): Promise<void> {
+export async function handleLogin(request: IncomingMessage, response: ServerResponse, gate: LimitedAccess, clientAddress?: string, account?: AccessAccountSettings): Promise<void> {
   gate.assertOrigin(request);
   if (!request.headers['content-type']?.startsWith('application/x-www-form-urlencoded')) throw new AccessError(400, 'invalid_request', '入力形式を確認してください。');
   let length = 0;
@@ -37,7 +91,7 @@ export async function handleLogin(request: IncomingMessage, response: ServerResp
   if (fields.size !== 1 || !password || password.length > 256) throw new AccessError(400, 'invalid_request', '合言葉を確認してください。');
   try { await gate.login(request, response, password, clientAddress); }
   catch (error) {
-    if (error instanceof AccessError && [401, 429].includes(error.status)) { loginPage(response, error.status); return; }
+    if (error instanceof AccessError && [401, 429].includes(error.status)) { loginPage(response, error.status, account); return; }
     throw error;
   }
   response.writeHead(303, { location: '/' });

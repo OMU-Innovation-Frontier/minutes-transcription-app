@@ -12,7 +12,7 @@
         <aside id="workspace-sidebar" class="workspace-sidebar" aria-label="会議メニュー">
           <div class="sidebar-header">
             <div class="brand"><span>Minutes</span></div>
-            <button id="new-meeting-button" class="workspace-icon" type="button" aria-label="新規会議" title="新規会議"><svg class="" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+            <button id="new-meeting-button" class="workspace-icon" type="button" aria-label="録音を始める" title="録音を始める"><svg class="" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
             <div id="home-active-meeting" hidden>
               <button id="resume-meeting-button" class="secondary-button" type="button">現在の会議</button>
             </div>
@@ -20,9 +20,22 @@
             <button id="home-settings-button" class="workspace-icon" type="button" aria-label="設定" title="設定" aria-haspopup="dialog"><svg class="" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16M8 5v4m8 1v4m-6 1v4"/></svg></button>
             <button id="sidebar-collapse-button" class="workspace-icon" type="button" aria-label="議事録一覧を閉じる" title="議事録一覧を閉じる" aria-controls="workspace-sidebar"><svg class="" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
           </div>
+          <button id="account-entry" class="secondary-button" type="button" aria-haspopup="dialog" aria-controls="account-dialog" hidden>アカウント</button>
           <section id="sidebar-history" class="meeting-history" aria-labelledby="history-title">
             <label class="history-search"><span class="sr-only">議事録を検索</span><input id="meeting-search-input" type="search" placeholder="会議名、文字起こしを検索" autocomplete="off" /></label>
-            <h2 id="history-title" tabindex="-1">議事録</h2>
+            <div id="history-heading" class="history-heading">
+              <h2 id="history-title" tabindex="-1">
+                <button id="history-mode-toggle" type="button" aria-expanded="false" aria-controls="sidebar-modes">
+                  <span id="history-mode-label">録音ノート</span>
+                  <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="m3 6 5 5 5-5Z" fill="currentColor"/></svg>
+                </button>
+                <span id="history-static-title" hidden>議事録</span>
+              </h2>
+              <div id="sidebar-modes" class="sidebar-modes" role="group" aria-label="記録モード" hidden>
+                <button id="recording-note-mode" type="button" aria-pressed="true">録音ノート</button>
+                <button id="meeting-room-mode" type="button" aria-pressed="false">会議ルーム</button>
+              </div>
+            </div>
             <p id="history-search-empty" class="history-status" role="status" hidden>一致する議事録がありません。</p>
             <p id="home-history-notification" class="inline-alert" role="status" aria-live="polite" tabindex="-1" hidden aria-hidden="true"></p>
             <div id="home-history-status" class="history-status" role="status" aria-live="polite">
@@ -32,16 +45,18 @@
             <p id="home-history-empty" class="history-status" hidden>保存された会議履歴はありません。</p>
             <ol id="meeting-history-list" class="history-list" hidden></ol>
           </section>
-          <form id="access-logout-form" action="/auth/logout" method="post" hidden><button id="access-logout-button" class="quiet-button" type="submit">退室する</button></form>
         </aside>
 
+        <div class="workspace-tools">
+          <button id="account-profile" class="workspace-icon" type="button" aria-label="Google アカウント" aria-haspopup="dialog" aria-controls="account-dialog" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20v-1a7 5 0 0 1 14 0v1"/></svg></button>
           <button id="dictionary-button" class="workspace-icon dictionary-button" type="button" aria-label="辞書" aria-haspopup="dialog" aria-controls="dictionary-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h14v18H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3ZM3 18a3 3 0 0 1 3-3h14M7 7h9v4H7Z"/></svg></button>
+        </div>
         <main class="workspace-main">
           <button id="sidebar-open-button" class="workspace-icon" type="button" aria-label="議事録一覧を開く" title="議事録一覧を開く" aria-controls="workspace-sidebar" hidden><svg class="" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
           <section id="home-view" class="app-view home-view" aria-labelledby="home-title">
             <div class="home-hero">
-              <h1 id="home-title">会議を記録する</h1>
-              <details id="meeting-context-fields" class="meeting-context">
+              <h1 id="home-title">録音ノート</h1>
+              <details id="meeting-context-fields" class="meeting-context" hidden>
                 <summary>会議コンテキスト（任意）</summary>
                 <div class="meeting-context__fields">
                   <p id="meeting-context-disclosure">Soniox を選択すると入力内容が文字起こしのために Soniox に送信されます。外部要約を使うと、利用中の要約サービス（Groq または OpenAI）にも送信されます。</p>
@@ -52,7 +67,25 @@
                   <p id="meeting-context-error" class="inline-alert" role="alert" tabindex="-1" hidden></p>
                 </div>
               </details>
-              <button id="workspace-start-button" class="workspace-icon workspace-start" type="button" aria-label="新規会議" title="新規会議"><svg class="" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 12 7-12 7Z"/></svg></button>
+              <button id="workspace-start-button" class="workspace-icon workspace-start" type="button" aria-label="録音を始める" title="録音を始める"><svg class="" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 12 7-12 7Z"/></svg><span id="workspace-start-label">録音を始める</span></button>
+              <section id="meeting-materials" class="meeting-materials" aria-labelledby="meeting-materials-title" hidden>
+                <h2 id="meeting-materials-title">会議資料 <span>（任意）</span></h2>
+                <p>追加した資料はこのページを開いている間だけ表示されます。</p>
+                <div id="meeting-file-drop" class="meeting-file-drop">
+                  <input id="meeting-files" type="file" accept=".pdf,.doc,.docx" multiple hidden />
+                  <button id="meeting-file-picker" class="secondary-button" type="button" aria-describedby="meeting-file-hint">ファイルを選択</button>
+                  <span id="meeting-file-hint">PDF・Word をここにドラッグ＆ドロップ</span>
+                </div>
+                <form id="meeting-url-form">
+                  <label for="meeting-url">資料のURL</label>
+                  <div class="meeting-url-row">
+                    <input id="meeting-url" type="url" placeholder="https://…" autocomplete="off" required />
+                    <button class="secondary-button" type="submit">追加</button>
+                  </div>
+                </form>
+                <p id="meeting-material-status" role="status"></p>
+                <ul id="meeting-material-list" aria-label="追加した資料" hidden></ul>
+              </section>
               <div id="home-connection-error" class="inline-alert" role="alert" hidden></div>
             </div>
           </section>
@@ -226,7 +259,7 @@
       <aside id="settings-panel" class="settings-panel" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
         <div class="settings-panel__backdrop" aria-hidden="true"></div>
         <div class="settings-panel__sheet">
-          <header><h2 id="settings-title">会議設定</h2><button id="settings-close-button" class="icon-button" type="button" aria-label="設定を閉じる">閉じる</button></header>
+          <header><h2 id="settings-title">会議設定</h2><button id="settings-close-button" class="icon-button" type="button" aria-label="設定を閉じる">×</button></header>
           <section id="meeting-settings-summary" class="meeting-settings-summary" hidden></section>
           <section id="meeting-setup-settings" aria-label="次の会議の設定">
             <p class="privacy-copy">変更はこのページで始める次の会議に適用されます。</p>
@@ -363,6 +396,26 @@
         </div>
       </section>
     </div>
+    <dialog id="account-dialog" aria-labelledby="account-title">
+      <header class="account-dialog-header">
+        <h2 id="account-title">Minutes アカウント</h2>
+        <button id="account-close" class="icon-button" type="button" aria-label="アカウントを閉じる" autofocus>×</button>
+      </header>
+      <p id="account-status" role="status"></p>
+      <p id="account-email" hidden></p>
+      <p id="account-message" role="alert"></p>
+      <div class="account-dialog-actions">
+        <button id="account-sign-in" class="secondary-button" type="button" hidden>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20c5.8 0 9.7-4 9.7-9.8 0-.7-.1-1.4-.2-2.1H12v3.8h5.5c-.7 2.6-2.6 4.2-5.5 4.2a6.1 6.1 0 1 1 0-12.2c1.5 0 2.9.5 4 1.5l2.8-2.8A10 10 0 0 0 12 2Z"/></svg>
+          Googleでログイン
+        </button>
+        <button id="account-sign-out" class="secondary-button" type="button" hidden>Googleからログアウト</button>
+      </div>
+      <form id="access-logout-form" action="/auth/logout" method="post" hidden>
+        <p>共通パスワードで入室中です。</p>
+        <button id="access-logout-button" class="secondary-button" type="submit">退室する</button>
+      </form>
+    </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

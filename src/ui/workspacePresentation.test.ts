@@ -109,11 +109,12 @@ describe('workspace presentation', () => {
     const styles = readFileSync('src/styles.css', 'utf8') + readFileSync('src/ui/workspace.css', 'utf8');
     expect(styles).not.toMatch(/border-(?:top|left)\s*:/);
     expect(styles).not.toContain('font-variant-numeric');
-    expect(styles).toMatch(/#workspace-start-button\s*\{[^}]*5\.25rem 50%/);
+    expect(styles).toMatch(/#workspace-start-button\s*\{[^}]*display: inline-flex/);
     expect(styles).toMatch(/#new-meeting-button\s*\{[^}]*1rem 50%/);
     expect(styles).toContain('@media (hover: none), (pointer: coarse)');
     document.body.innerHTML = readFileSync('index.html', 'utf8');
     expect(document.querySelector('.brand__mark')).toBeNull();
+    expect(document.querySelector('#workspace-start-button + #meeting-materials[hidden]')).not.toBeNull();
     expect(document.querySelector('.meeting-controls #elapsed-time')).not.toBeNull();
     for (const id of ['confirm-end-meeting-button', 'confirm-end-meeting-with-summary-button', 'meeting-share-dialog', 'rename-meeting-history-dialog', 'delete-meeting-history-dialog', 'setup-groq-model']) {
       expect(document.getElementById(id)).not.toBeNull();

@@ -1,9 +1,17 @@
 import { expect, it, vi } from 'vitest';
-import { renderMeetingHistoryList } from './meetingHistoryListView';
-import { createMeetingRecord } from './meetingRecord';
 import { createInitialMeetingSetupDraft, createMeetingSettingsSnapshot } from '../meetingSetup/meetingSetup';
+import { downloadMeetingFile } from './meetingExport';
+import { createMeetingPdfFile } from './meetingPdf';
+import { createMeetingRecord } from './meetingRecord';
+import { initializeMeetingShareDialog } from './meetingShareDialog';
 
-it('starts PDF export for the selected persisted meeting and prevents duplicate requests while busy', () => {
+vi.mock('./meetingPdf', () => ({ createMeetingPdfFile: vi.fn() }));
+vi.mock('./meetingExport', async importOriginal => ({
+  ...await importOriginal<typeof import('./meetingExport')>(),
+  downloadMeetingFile: vi.fn(),
+}));
+
+it('prepares the selected meeting PDF once and saves it from the detail share dialog', async () => {
   const date = '2026-11-12T01:00:00.000Z';
   const record = createMeetingRecord({
     meetingId: 'synthetic-history-pdf', createdAt: date, updatedAt: date,
@@ -11,23 +19,25 @@ it('starts PDF export for the selected persisted meeting and prevents duplicate 
     settingsSnapshot: createMeetingSettingsSnapshot(createInitialMeetingSetupDraft('mock'), date),
   });
   const elements = {
-    list: document.createElement('ol'), empty: document.createElement('div'),
-    status: document.createElement('div'), statusMessage: document.createElement('div'),
-    retryButton: document.createElement('button'),
+    dialog: document.createElement('dialog'),
+    title: document.createElement('p'),
+    download: document.createElement('button'),
+    nativeShare: document.createElement('button'),
+    status: document.createElement('p'),
   };
-  const onPdf = vi.fn();
-  let busy = false;
-  const actions = { onPdf, onDelete: vi.fn(), disabled: () => busy };
-  const render = () => renderMeetingHistoryList(elements, { status: 'ready', records: [record] },
-    null, (value) => value, vi.fn(), actions);
-  const pdfButton = () => [...elements.list.querySelectorAll('button')]
-    .find((button) => button.textContent === 'PDFとしてダウンロード');
-  render();
-  pdfButton()?.click();
-  expect(onPdf).toHaveBeenCalledExactlyOnceWith('synthetic-history-pdf');
-  busy = true;
-  render();
-  expect(pdfButton()?.disabled).toBe(true);
-  pdfButton()?.click();
-  expect(onPdf).toHaveBeenCalledTimes(1);
+  elements.dialog.showModal = () => { elements.dialog.open = true; };
+  const { open } = initializeMeetingShareDialog(elements);
+  const file = new File(['%PDF'], 'synthetic.pdf', { type: 'application/pdf' });
+  vi.mocked(createMeetingPdfFile).mockResolvedValue(file);
+
+  open(record);
+  expect(elements.download.disabled).toBe(true);
+  elements.download.click();
+  open(record);
+  expect(downloadMeetingFile).not.toHaveBeenCalled();
+
+  await vi.waitFor(() => expect(elements.download.disabled).toBe(false));
+  expect(createMeetingPdfFile).toHaveBeenCalledExactlyOnceWith(record);
+  elements.download.click();
+  expect(downloadMeetingFile).toHaveBeenCalledExactlyOnceWith(file, file.name);
 });

@@ -44,24 +44,21 @@ describe('meeting history list view', () => {
     expect(menu?.open).toBe(false);
   });
 
-  it('groups PDF, sharing, and deletion under an accessible more-actions menu', () => {
-    const pdf = vi.fn();
-    const share = vi.fn();
+  it('groups editing and deletion under an accessible more-actions menu', () => {
+    const rename = vi.fn();
     const open = vi.fn();
     renderMeetingHistoryList(elements, ready([recordFixture('meeting-1')]), null,
-      () => '日時', open, { onDelete: vi.fn(), onPdf: pdf, onShare: share, disabled: () => false });
+      () => '日時', open, { onDelete: vi.fn(), onRename: rename, disabled: () => false });
     const menu = elements.list.querySelector('details');
     const trigger = menu?.querySelector('summary');
     expect(trigger?.textContent).toBe('…');
     expect(trigger?.getAttribute('aria-label')).toContain('その他の操作');
     const buttons = [...(menu?.querySelectorAll('button') ?? [])];
-    expect(buttons.map((button) => button.textContent)).toEqual(['PDFとしてダウンロード', '共有', '削除']);
+    expect(buttons.map((button) => button.textContent)).toEqual(['編集', '削除']);
     if (menu) menu.open = true;
     buttons[0]?.click();
-    expect(pdf).toHaveBeenCalledWith('meeting-1');
+    expect(rename).toHaveBeenCalledWith('meeting-1', expect.any(String));
     expect(menu?.open).toBe(false);
-    buttons[1]?.click();
-    expect(share).toHaveBeenCalledWith('meeting-1');
     expect(open).not.toHaveBeenCalled();
     if (menu) menu.open = true;
     menu?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
