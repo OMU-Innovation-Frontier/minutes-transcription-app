@@ -11,9 +11,15 @@
     "run_worker_first": true
   },
   "durable_objects": {
-    "bindings": [{ "name": "MINUTES", "class_name": "MinutesDurableObject" }]
+    "bindings": [
+      { "name": "MINUTES", "class_name": "MinutesDurableObject" },
+      { "name": "MEETING_SHARES", "class_name": "MeetingShareDurableObject" }
+    ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MinutesDurableObject"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["MinutesDurableObject"] },
+    { "tag": "v2-meeting-shares", "new_sqlite_classes": ["MeetingShareDurableObject"] }
+  ],
   "vars": {
     "APP_ACCESS_ENABLED": "true",
     "APP_QUOTA_BACKEND": "supabase",

@@ -85,6 +85,8 @@
                 </form>
                 <p id="meeting-material-status" role="status"></p>
                 <ul id="meeting-material-list" aria-label="追加した資料" hidden></ul>
+                <button id="cloud-share-open" class="secondary-button cloud-share-open" type="button" hidden>資料を共有</button>
+                <button id="cloud-share-manage" class="secondary-button cloud-share-open" type="button" hidden>共有を管理</button>
               </section>
               <div id="home-connection-error" class="inline-alert" role="alert" hidden></div>
             </div>
@@ -415,6 +417,41 @@
         <p>共通パスワードで入室中です。</p>
         <button id="access-logout-button" class="secondary-button" type="submit">退室する</button>
       </form>
+    </dialog>
+    <dialog id="cloud-share-dialog" class="cloud-share" aria-labelledby="cloud-share-title">
+      <header class="account-dialog-header">
+        <h2 id="cloud-share-title" tabindex="-1">会議の共有</h2>
+        <form method="dialog"><button id="cloud-share-close" class="icon-button" type="submit" aria-label="共有を閉じる">×</button></form>
+      </header>
+      <p id="cloud-share-status" role="status"></p>
+      <button id="cloud-share-sign-in" type="button" class="secondary-button" hidden>Googleログインを開く</button>
+      <form id="cloud-share-create" class="cloud-share-form" hidden>
+        <p>名前と以下の資料だけを保存します。招待した相手だけが30日間開けます。</p>
+        <ul id="cloud-share-selection" aria-label="共有する資料"></ul>
+        <label class="field">会議名<input name="title" maxlength="120" required /></label>
+        <label class="field">相手のGoogleアカウント<input name="recipient" type="email" maxlength="254" required /></label>
+        <button class="primary-action" type="submit">招待リンクを作成</button>
+      </form>
+      <section id="cloud-share-view" class="cloud-share-view" hidden>
+        <p id="cloud-share-expiry"></p>
+        <h3>会議資料</h3>
+        <ul id="cloud-share-files"></ul>
+        <h3>最終要約</h3>
+        <p id="cloud-share-summary"></p>
+        <section id="cloud-share-owner" class="cloud-share-view" aria-label="主催者の操作" hidden>
+          <canvas id="cloud-share-qr" class="cloud-share-qr" role="img" aria-label="会議の招待QRコード" hidden></canvas>
+          <label class="field">招待リンク<input id="cloud-share-url" type="url" readonly /></label>
+          <button id="cloud-share-copy" class="secondary-button" type="button">リンクをコピー</button>
+          <form id="cloud-share-publish" class="cloud-share-form">
+            <label class="field">共有する最終要約<textarea name="summary" rows="5" maxlength="40000" required></textarea></label>
+            <button class="primary-action" type="submit">同じリンクに最終要約を追加</button>
+          </form>
+          <details><summary>共有を取り消す</summary>
+            <p>このリンクから資料と最終要約を開けなくなります。入手済みのコピーは消せません。</p>
+            <button id="cloud-share-revoke" type="button" class="danger-button">この共有を終了</button>
+          </details>
+        </section>
+      </section>
     </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>

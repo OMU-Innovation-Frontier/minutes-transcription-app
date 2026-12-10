@@ -57,7 +57,7 @@ function iconFor(button: HTMLButtonElement, label: string): Icon {
 }
 
 export function decorateWorkspaceButton(button: HTMLButtonElement): void {
-  if (button.closest('.choice-group, .settings-glossary, .sidebar-modes, .meeting-materials, #account-dialog, .history-entry__menu')
+  if (button.closest('.choice-group, .settings-glossary, .sidebar-modes, .meeting-materials, .cloud-share, #account-dialog, .history-entry__menu')
     || button.matches('#account-entry, #history-mode-toggle, .history-entry__surface')) return;
   const text = button.textContent?.trim() ?? '';
   const label = button.getAttribute('aria-label') || text || button.title;
