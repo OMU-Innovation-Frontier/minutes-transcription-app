@@ -38,6 +38,13 @@ export async function initializeCloudShare(
   const publish = element<HTMLFormElement>('cloud-share-publish');
   const files = element('cloud-share-files');
   const link = element<HTMLInputElement>('cloud-share-url');
+  const qr = element<HTMLCanvasElement>('cloud-share-qr');
+  const qrToggle = element<HTMLButtonElement>('cloud-share-qr-toggle');
+  function setQrVisible(visible: boolean): void {
+    qr.hidden = !visible;
+    qrToggle.setAttribute('aria-expanded', String(visible));
+    qrToggle.textContent = visible ? 'QRコードを隠す' : 'QRコードを表示';
+  }
   let invitation = '';
   let selection: readonly MeetingMaterial[] = [];
   let busy = false;
@@ -61,8 +68,7 @@ export async function initializeCloudShare(
   dialog.addEventListener('close', () => {
     files.replaceChildren();
     element('cloud-share-summary').textContent = '';
-    const qr = element<HTMLCanvasElement>('cloud-share-qr');
-    qr.hidden = true;
+    setQrVisible(false);
     qr.width = 0;
     link.value = '';
     publish.reset();
@@ -159,8 +165,7 @@ export async function initializeCloudShare(
       ? '閲覧できる人：リンクを持ち、入室とGoogleログインを済ませた人'
       : '閲覧できる人：指定したGoogleアカウントのみ';
     link.value = item.role === 'owner' ? invitationUrl(invitation) : '';
-    const qr = element<HTMLCanvasElement>('cloud-share-qr');
-    qr.hidden = !link.value || !renderInvitationQr(qr, link.value);
+    setQrVisible(false);
     const summary = publish.elements.namedItem('summary') as HTMLTextAreaElement;
     summary.value = item.role === 'owner' ? item.summary ?? '' : '';
     status.textContent = '';
@@ -216,10 +221,8 @@ export async function initializeCloudShare(
         ? { kind: 'file', name: material.file.name, base64: await encode(material.file) }
         : { kind: 'link', href: material.url })).catch(() => null);
       if (!materials) { status.textContent = '資料を読み込めませんでした。ファイルを選び直してください。'; return; }
-      const recipient = String(fields.get('recipient') ?? '').trim();
-      const target = recipient ? { audience: 'account', recipient } : { audience: 'link' };
       const title = String(fields.get('title') ?? '').trim();
-      const response = await request('create', { title, ...target, materials, autoPublishFinal: true }).catch(() => null);
+      const response = await request('create', { title, audience: 'link', materials, autoPublishFinal: true }).catch(() => null);
       if (!response) { status.textContent = '共有サーバーに接続できませんでした。通信状況を確認してください。'; return; }
       if (!response.ok) { failure(response); return; }
       const result = await response.json() as { invitation: string };
@@ -242,6 +245,15 @@ export async function initializeCloudShare(
       await load();
       if (!view.hidden) status.textContent = '共有リンクを作成しました。';
     });
+  });
+  qrToggle.addEventListener('click', () => {
+    if (!qr.hidden) { setQrVisible(false); return; }
+    if (!link.value) return;
+    if (!renderInvitationQr(qr, link.value)) {
+      status.textContent = 'QRコードを表示できませんでした。共有リンクをコピーしてください。';
+      return;
+    }
+    setQrVisible(true);
   });
   element('cloud-share-copy').addEventListener('click', () => void run(async () => {
     try { await navigator.clipboard.writeText(link.value); status.textContent = 'リンクをコピーしました。'; }

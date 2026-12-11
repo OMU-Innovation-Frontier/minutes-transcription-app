@@ -428,8 +428,7 @@
         <p>会議名と以下の資料を共有します。共有期限は30日です。この会議の最終要約を作成すると、同じリンクで共有します。</p>
         <ul id="cloud-share-selection" aria-label="共有する資料"></ul>
         <label class="field">会議名<input name="title" maxlength="120" required /></label>
-        <label class="field">相手のGoogleアカウント（任意）<input name="recipient" type="email" maxlength="254" aria-describedby="cloud-share-audience-help" /></label>
-        <p id="cloud-share-audience-help">空欄なら、入室してGoogleログインした人がリンクで開けます。転送されたリンクも使えます。入力すると指定したアカウントだけに限定されます。</p>
+        <p id="cloud-share-audience-help">リンクを持っていて、入室とGoogleログインを済ませた人が開けます。転送先でも同じ条件で開けます。</p>
         <button class="primary-action" type="submit">共有リンクを作成</button>
       </form>
       <section id="cloud-share-view" class="cloud-share-view" hidden>
@@ -439,6 +438,7 @@
         <h3>最終要約</h3>
         <p id="cloud-share-summary"></p>
         <section id="cloud-share-owner" class="cloud-share-view" aria-label="主催者の操作" hidden>
+          <button id="cloud-share-qr-toggle" class="secondary-button" type="button" aria-controls="cloud-share-qr" aria-expanded="false">QRコードを表示</button>
           <canvas id="cloud-share-qr" class="cloud-share-qr" role="img" aria-label="会議の招待QRコード" hidden></canvas>
           <p id="cloud-share-audience"></p>
           <label class="field">共有リンク<input id="cloud-share-url" type="url" readonly /></label>

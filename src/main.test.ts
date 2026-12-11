@@ -484,7 +484,7 @@ it('starts recording explicitly and publishes its final summary only to the boun
       expect(button('cloud-share-close').disabled).toBe(false);
     });
     expect(input('cloud-share-url').value).toContain('#meeting-invite=');
-    expect(document.getElementById('cloud-share-qr')?.hidden).toBe(false);
+    expect(document.getElementById('cloud-share-qr')?.hidden).toBe(true);
     button('cloud-share-copy').click();
     await vi.waitFor(() => expect(button('cloud-share-close').disabled).toBe(false));
     dialog.close();
