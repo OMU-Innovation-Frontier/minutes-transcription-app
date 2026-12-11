@@ -19,7 +19,21 @@ describe('summary request boundary', () => {
     expect(validateSummaryInput({ ...input, meetingContext: { agenda: ' ', terms: [] } }, true)).toEqual(input);
   });
 
+  it('accepts only text excerpts on final summaries', () => {
+    expect(validateSummaryInput({ ...input, summaryMaterials: [{ text: ' 略語の資料 ' }] }, true))
+      .toEqual({ ...input, summaryMaterials: [{ text: '略語の資料' }] });
+    expect(() => validateSummaryInput({
+      meetingId: 'meeting-1', newSentences: [sentence], previousSummary: null,
+      summaryMaterials: [{ text: '略語の資料' }],
+    }, false)).toThrow('invalid fields');
+  });
+
   it.each([
+    { ...input, summaryMaterials: [] }, { ...input, summaryMaterials: [{ text: ' ' }] },
+    { ...input, summaryMaterials: [{ text: '字'.repeat(2001) }] },
+    { ...input, summaryMaterials: Array.from({ length: 4 }, () => ({ text: '資料' })) },
+    { ...input, summaryMaterials: [{ text: '資料', evidenceSentenceIds: ['s1'] }] },
+    { ...input, summaryMaterials: [{ text: '資料', fileName: 'not forwarded.pdf' }] },
     null, [], {}, { ...input, meetingId: '../secret' }, { ...input, extra: 'do not transmit' },
     { ...input, meetingContext: { agenda: 'a'.repeat(121) } },
     { ...input, meetingContext: { terms: Array.from({ length: 11 }, () => 'TEST-X') } },

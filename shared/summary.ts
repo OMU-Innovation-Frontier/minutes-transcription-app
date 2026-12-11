@@ -1,3 +1,4 @@
+import type { SummaryMaterial } from './summaryMaterials.js';
 import type { MeetingContext } from './meetingContext.js';
 import { isSpeakerLabel, isSpeakerName } from './sonix.js';
 
@@ -55,6 +56,7 @@ export interface IncrementalSummaryInput {
 }
 
 export interface FinalSummaryInput {
+  summaryMaterials?: SummaryMaterial[];
   meetingId: string;
   meetingContext?: MeetingContext;
   liveSummary: LiveMeetingSummary | null;

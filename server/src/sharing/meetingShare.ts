@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer';
+import { validateFinalMeetingSummary } from '../../../shared/summary.js';
 
 export const SHARE_PREFIX = '/api/meeting-share';
 const DAY = 86_400_000;
@@ -19,15 +20,36 @@ export interface MeetingShare {
   materials: Material[];
   summary: string | null;
   expiresAt: number;
+  autoPublishFinal?: true;
+  recordingId?: string;
+  finalPublished?: true;
 }
 
 export type ShareManifest = Omit<MeetingShare, 'materials'> & {
   materials: (LinkMaterial | Omit<FileMaterial, 'base64'>)[];
 };
+export type RecordingShareUpdate =
+  | { owner: string; meetingId: string; now: number }
+  | { owner: string; meetingId: string; now: number; summary: string };
+
+export function updateRecordingShare<T extends Omit<MeetingShare, 'materials'>>(
+  value: T | undefined, update: RecordingShareUpdate,
+): T | undefined {
+  if (!value?.autoPublishFinal || value.owner !== update.owner || value.expiresAt <= update.now) return undefined;
+  if ('summary' in update) {
+    if (value.recordingId !== update.meetingId) return undefined;
+    if (value.finalPublished) return value;
+    return value.summary === null ? { ...value, summary: update.summary, finalPublished: true } : undefined;
+  }
+  if (value.recordingId) return value.recordingId === update.meetingId ? value : undefined;
+  return { ...value, recordingId: update.meetingId };
+}
+
 export interface ShareStorage {
   create(value: MeetingShare): Promise<boolean>;
   get(): Promise<ShareManifest | undefined>;
   download(index: number): Promise<string | undefined>;
+  updateRecording(update: RecordingShareUpdate): Promise<boolean>;
   publish(owner: string, summary: string, now: number): Promise<boolean>;
   revoke(owner: string, now: number): Promise<boolean>;
 }
@@ -58,7 +80,7 @@ export async function meetingShare(request: Request, services: Services): Promis
   const secret = request.headers.get('x-meeting-share') ?? '';
   const action = request.headers.get('x-meeting-share-action');
   if (action !== 'create' && action !== 'view' && action !== 'download'
-    && action !== 'publish' && action !== 'revoke') return reply(400);
+    && action !== 'publish' && action !== 'revoke' && action !== 'bind-recording' && action !== 'publish-final') return reply(400);
   if (action !== 'create' && !SECRET.test(secret)) return reply(404);
   const user = await services.verify(request);
   if (!user) return reply(401);
@@ -80,6 +102,20 @@ export async function meetingShare(request: Request, services: Services): Promis
   const email = normalizeEmail(user.email);
   if (!item || item.expiresAt <= now || (!owner && (!email
     || (item.recipient !== null && item.recipient !== email)))) return reply(404);
+  if (action === 'bind-recording' || action === 'publish-final') {
+    if (!owner || !item.autoPublishFinal) return reply(404);
+    const input = record(await readBody(request, action === 'bind-recording' ? 1024 : 250_000));
+    const meetingId = input?.meetingId;
+    if (typeof meetingId !== 'string' || !/^[a-zA-Z0-9_-]{1,256}$/u.test(meetingId)) return reply(400);
+    const update = { owner: user.id, meetingId, now: (services.now ?? Date.now)() };
+    if (action === 'bind-recording') {
+      return await storage.updateRecording(update) ? reply(204) : reply(409);
+    }
+    let summary: string | undefined;
+    try { summary = boundedText(formatFinalSummary(input?.summary), MAX_SUMMARY); } catch { return reply(400); }
+    if (!summary) return reply(400);
+    return await storage.updateRecording({ ...update, summary }) ? reply(204) : reply(409);
+  }
   if (action === 'revoke') return owner && await storage.revoke(user.id, now) ? reply(204) : reply(404);
   if (action === 'publish') {
     if (!owner) return reply(404);
@@ -171,7 +207,24 @@ function validateShare(input: unknown, user: ShareIdentity, now: number): Meetin
       materials.push({ kind: 'file', name, base64, mediaType });
     } else return undefined;
   }
-  return { owner: user.id, recipient, title, materials, summary: null, expiresAt: now + 30 * DAY };
+  return {
+    owner: user.id, recipient, title, materials, summary: null, expiresAt: now + 30 * DAY,
+    ...(data.autoPublishFinal === true ? { autoPublishFinal: true } : {}),
+  };
+}
+
+function formatFinalSummary(value: unknown): string {
+  const summary = validateFinalMeetingSummary(value);
+  const sections = [
+    { title: '議題', lines: summary.agenda.map(item => item.text) },
+    { title: '要点', lines: summary.keyPoints.map(item => item.text) },
+    { title: '決定事項', lines: summary.decisions.map(item => item.text) },
+    { title: '未解決事項', lines: summary.unresolvedItems.map(item => item.text) },
+    { title: 'TODO', lines: summary.actionItems.map(item => [item.task, item.assignee, item.dueDate].filter(Boolean).join(' / ')) },
+    { title: '次回確認事項', lines: summary.nextChecks.map(item => item.text) },
+  ];
+  return [summary.overview, ...sections.filter(section => section.lines.length)
+    .map(section => [section.title, ...section.lines.map(line => '- ' + line)].join('\n'))].filter(Boolean).join('\n\n');
 }
 
 async function readBody(request: Request, max = MAX_REQUEST_BYTES): Promise<unknown> {

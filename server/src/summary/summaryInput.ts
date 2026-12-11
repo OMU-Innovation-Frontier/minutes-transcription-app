@@ -1,4 +1,5 @@
 import { validateLiveMeetingSummary, type FinalSummaryInput, type IncrementalSummaryInput } from '../../../shared/summary.js';
+import { parseSummaryMaterials } from '../../../shared/summaryMaterials.js';
 import { parseMeetingContext } from '../../../shared/meetingContext.js';
 import { isSpeakerLabel, isSpeakerName } from '../../../shared/sonix.js';
 
@@ -9,7 +10,12 @@ export function validateSummaryInput(value: unknown, final: boolean): FinalSumma
   const object = record(value);
   const sentenceKey = final ? 'sentences' : 'newSentences';
   const summaryKey = final ? 'liveSummary' : 'previousSummary';
-  exactKeys(object, ['meetingId', sentenceKey, summaryKey, ...(Object.hasOwn(object, 'meetingContext') ? ['meetingContext'] : [])]);
+  exactKeys(object, [
+    'meetingId', sentenceKey, summaryKey,
+    ...(Object.hasOwn(object, 'meetingContext') ? ['meetingContext'] : []),
+    ...(final && Object.hasOwn(object, 'summaryMaterials') ? ['summaryMaterials'] : []),
+  ]);
+  const materials = final ? parseSummaryMaterials(object.summaryMaterials) : undefined;
   const meetingContext = parseMeetingContext(object.meetingContext);
   const context = meetingContext ? { meetingContext } : {};
   if (typeof object.meetingId !== 'string' || !/^[a-zA-Z0-9_-]{1,256}$/u.test(object.meetingId)) throw new Error('invalid meeting');
@@ -35,7 +41,7 @@ export function validateSummaryInput(value: unknown, final: boolean): FinalSumma
   });
   const summary = object[summaryKey] === null ? null : validateLiveMeetingSummary(object[summaryKey], final ? ids : undefined);
   return final
-    ? { meetingId: object.meetingId, sentences, liveSummary: summary, ...context }
+    ? { meetingId: object.meetingId, sentences, liveSummary: summary, ...context, ...(materials ? { summaryMaterials: materials } : {}) }
     : { meetingId: object.meetingId, newSentences: sentences, previousSummary: summary, ...context };
 }
 
